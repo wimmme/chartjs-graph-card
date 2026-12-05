@@ -21,7 +21,7 @@ import zoomPlugin from 'chartjs-plugin-zoom';
 
 Chart.register(zoomPlugin, LineController, BarController, LineElement, BarElement, PointElement, LinearScale, TimeScale, Filler, Tooltip, Legend);
 
-const VERSION = '0.2.0';
+const VERSION = '0.2.1';
 const CARD = 'chartjs-graph-card';
 
 const DEFAULT_COLORS = [
@@ -686,6 +686,20 @@ class ChartjsGraphCard extends HTMLElement {
                     : { year: 'numeric' };
             return new Intl.DateTimeFormat(lang, opt).format(d);
           },
+        },
+        // Round tick positions (15 min, 30 min, 1 h, 2 h, ... 1 day) instead of Chart.js' skipped minute ticks.
+        afterBuildTicks: (scale) => {
+          const { min, max } = scale;
+          const width = scale.width || 400;
+          const wanted = Math.max(3, Math.floor(width / 70));
+          const steps = [5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 10080].map((m) => m * 60000);
+          const step = steps.find((st) => (max - min) / st <= wanted) || steps[steps.length - 1];
+          const tzOff = (t) => new Date(t).getTimezoneOffset() * 60000;
+          let t = Math.ceil((min - tzOff(min)) / step) * step + tzOff(min);
+          const ticks = [];
+          for (; t <= max && ticks.length < 100; t += step) ticks.push({ value: t });
+          scale._unit = step >= 1440 * 60000 ? 'day' : 'hour';
+          scale.ticks = ticks;
         },
         time: {
           tooltipFormat: h12 ? 'ddd D MMM, h:mm a' : 'ddd D MMM, HH:mm',

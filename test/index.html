@@ -1,0 +1,22 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>body{background:#111;color:#e1e1e1;font-family:Roboto,sans-serif;width:520px;margin:20px;
+--primary-text-color:#e1e1e1;--secondary-text-color:#9b9b9b;--primary-color:#03a9f4;--accent-color:#ff9800;--divider-color:rgba(225,225,225,.12);--card-background-color:#1c1c1c}
+ha-card{display:block;background:#1c1c1c;border-radius:12px}</style>
+<script type="module" src="../dist/chartjs-graph-card.js"></script></head><body>
+<div id="host"></div>
+<script type="module">
+await customElements.whenDefined('chartjs-graph-card');
+const now=Date.now(), q=15*60e3, base=Math.floor(now/q)*q - 13*3600e3;
+const prices=[]; for(let i=0;i<48*4;i++){const t=base+i*q; prices.push({time:new Date(t).toISOString(), price:0.2+0.1*Math.sin(i/12)});}
+const hass={language:'nl',locale:{language:'nl',number_format:'language',time_format:'24'},
+ states:{'sensor.entso':{entity_id:'sensor.entso',state:'0.25',attributes:{prices,unit_of_measurement:'€/kWh',friendly_name:'ENTSO'}}},
+ callWS:async()=>({})};
+const el=document.createElement('chartjs-graph-card');
+el.setConfig({type:'custom:chartjs-graph-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},now:{show:true,label:'Now'},
+ header:{show:true,show_states:true,colorize_states:true,title:'Test prijzen'},yaxis:[{decimals:2,min:'|-0.02|',max:'|+0.02|'}],
+ series:[{entity:'sensor.entso',name:'Inkoop',type:'column',stroke_width:2,opacity:0.3,color:'#03b2cb',float_precision:3,show:{in_header:'before_now',legend_value:false},
+   data_generator:'return entity.attributes.prices.map(e=>[new Date(e.time), e.price*1.019+0.150617]);'},
+  {entity:'sensor.entso',name:'Verkoop',type:'line',stroke_width:2,color:'#ff9800',float_precision:3,show:{in_header:'before_now',legend_value:false},
+   data_generator:'return entity.attributes.prices.map(e=>[new Date(e.time), e.price-0.012965]);'}]});
+document.getElementById('host').appendChild(el); el.hass=hass;
+</script></body></html>
