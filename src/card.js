@@ -21,7 +21,7 @@ import zoomPlugin from 'chartjs-plugin-zoom';
 
 Chart.register(zoomPlugin, LineController, BarController, LineElement, BarElement, PointElement, LinearScale, TimeScale, Filler, Tooltip, Legend);
 
-const VERSION = '0.2.1';
+const VERSION = '0.2.2';
 const CARD = 'chartjs-graph-card';
 
 const DEFAULT_COLORS = [
@@ -504,7 +504,21 @@ class ChartjsGraphCard extends HTMLElement {
       this._renderWarning(missing);
       return;
     }
-    if (!this._chart && this.isConnected) this._initChart();
+    // Re-resolve theme colours when HA switches between light and dark.
+    const dark = hass.themes?.darkMode;
+    const theme = hass.themes?.theme;
+    if (this._chart && (dark !== this._dark || theme !== this._theme)) {
+      this._destroyChart();
+      this._series?.forEach((g) => g && (g.lastFetch = 0));
+    }
+    this._dark = dark;
+    this._theme = theme;
+    if (!this._chart && this.isConnected) {
+      // wait a frame so the new theme's CSS variables are applied before reading them
+      requestAnimationFrame(() => {
+        if (!this._chart && this.isConnected) this._initChart();
+      });
+    }
     else if (changed && !this._interval) this._scheduleUpdate(this._delay);
   }
 
