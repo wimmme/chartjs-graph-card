@@ -1,0 +1,954 @@
+// chartjs-graph-card — Home Assistant time-series card on Chart.js (MIT).
+// Reads the apexcharts-card configuration schema, so an existing card only needs
+// `type: custom:chartjs-graph-card`. Native Chart.js options go in `chartjs_options`.
+import {
+  Chart,
+  LineController,
+  BarController,
+  LineElement,
+  BarElement,
+  PointElement,
+  LinearScale,
+  TimeScale,
+  Filler,
+  Tooltip,
+  Legend,
+} from 'chart.js';
+import 'chartjs-adapter-moment';
+import moment from 'moment';
+import parseDuration from 'parse-duration';
+
+Chart.register(LineController, BarController, LineElement, BarElement, PointElement, LinearScale, TimeScale, Filler, Tooltip, Legend);
+
+const VERSION = '0.1.1';
+const CARD = 'chartjs-graph-card';
+
+const DEFAULT_COLORS = [
+  'var(--accent-color)', '#3498db', '#e74c3c', '#9b59b6', '#f1c40f', '#2ecc71',
+  '#1abc9c', '#34495e', '#e67e22', '#7f8c8d', '#27ae60', '#2980b9', '#8e44ad',
+];
+const DEFAULT_AREA_OPACITY = 0.7;
+const DEFAULT_FLOAT_PRECISION = 1;
+const HOUR_24 = 24 * 3600 * 1000;
+const MIN_HISTORY_REFETCH_MS = 5000;
+const MIN_STATISTICS_REFETCH_MS = 60000;
+
+// ---------- helpers ----------
+const isObj = (o) => o && typeof o === 'object' && !Array.isArray(o);
+function mergeDeep(target, ...sources) {
+  for (const src of sources) {
+    if (!isObj(src)) continue;
+    for (const [k, v] of Object.entries(src)) {
+      if (isObj(v)) target[k] = mergeDeep(isObj(target[k]) ? target[k] : {}, v);
+      else target[k] = v;
+    }
+  }
+  return target;
+}
+function duration(value, what) {
+  const ms = parseDuration(String(value));
+  if (ms === null || ms === undefined || Number.isNaN(ms)) throw new Error(`'${what}': bad duration '${value}'`);
+  return ms;
+}
+
+// Resolve CSS variables / named colours to an rgb() string the canvas understands.
+let _ctx2d;
+function toRgba(color, el, alpha) {
+  let c = color;
+  if (typeof c === 'string' && c.startsWith('var(')) {
+    const name = c.slice(4, -1).split(',')[0].trim();
+    c = getComputedStyle(el).getPropertyValue(name).trim() || c.slice(4, -1).split(',')[1]?.trim() || '#888';
+  }
+  if (alpha === undefined || alpha >= 1) return c;
+  _ctx2d ||= document.createElement('canvas').getContext('2d');
+  _ctx2d.fillStyle = '#000';
+  _ctx2d.fillStyle = c;
+  const v = _ctx2d.fillStyle; // #rrggbb or rgba(...)
+  if (v.startsWith('#')) {
+    const n = parseInt(v.slice(1), 16);
+    return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+  }
+  return v.replace(/rgba?\(([^,]+),([^,]+),([^,)]+).*\)/, `rgba($1,$2,$3, ${alpha})`);
+}
+function contrastText(rgb) {
+  _ctx2d ||= document.createElement('canvas').getContext('2d');
+  _ctx2d.fillStyle = rgb;
+  const v = _ctx2d.fillStyle;
+  if (!v.startsWith('#')) return '#fff';
+  const n = parseInt(v.slice(1), 16);
+  const l = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return l > 0.6 ? '#000' : '#fff';
+}
+function formatNumber(value, hass, precision) {
+  if (value === null || value === undefined) return null;
+  let v = value;
+  if (typeof v === 'string') {
+    v = parseFloat(v);
+    if (Number.isNaN(v)) return value;
+  }
+  const lang = hass?.locale?.language || hass?.language || navigator.language;
+  const fmt = hass?.locale?.number_format;
+  let locale = lang;
+  if (fmt === 'comma_decimal') locale = 'en-US';
+  else if (fmt === 'decimal_comma') locale = 'de';
+  else if (fmt === 'space_comma') locale = 'fr';
+  else if (fmt === 'none') locale = undefined;
+  try {
+    return new Intl.NumberFormat(locale, {
+      maximumFractionDigits: precision === undefined ? DEFAULT_FLOAT_PRECISION : precision,
+      useGrouping: fmt !== 'none',
+    }).format(v);
+  } catch (e) {
+    return v.toFixed(precision ?? DEFAULT_FLOAT_PRECISION);
+  }
+}
+// Axis labels like apexcharts: fixed decimals, no thousands grouping.
+function formatAxis(v, hass, decimals) {
+  const d = decimals ?? DEFAULT_FLOAT_PRECISION;
+  const fmt = hass?.locale?.number_format;
+  const locale = fmt === 'decimal_comma' ? 'de' : fmt === 'space_comma' ? 'fr' : fmt === 'comma_decimal' ? 'en-US' : hass?.locale?.language || 'en';
+  try {
+    return new Intl.NumberFormat(locale, { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false }).format(v);
+  } catch (e) {
+    return Number(v).toFixed(d);
+  }
+}
+// When min/max are forced to values off the "nice" grid, Chart.js adds them as extra, crowded
+// ticks. apexcharts instead divides the range evenly: do the same (4 intervals).
+function apexTicks(scale) {
+  const t = scale.ticks;
+  if (t.length < 3) return;
+  const step = t[2].value - t[1].value;
+  const first = t[1].value - t[0].value;
+  const last = t[t.length - 1].value - t[t.length - 2].value;
+  if (first > step * 0.999 && last > step * 0.999) return;
+  const { min, max } = scale;
+  const n = 4;
+  scale.ticks = Array.from({ length: n + 1 }, (_, i) => ({ value: min + ((max - min) * i) / n }));
+}
+function use12h(hass, config) {
+  if (config.hours_12 !== undefined) return config.hours_12;
+  const tf = hass?.locale?.time_format;
+  if (tf === '12') return true;
+  if (tf === '24') return false;
+  const lang = hass?.locale?.language || hass?.language || navigator.language;
+  try {
+    return new Intl.DateTimeFormat(lang, { hour: 'numeric' }).resolvedOptions().hour12 === true;
+  } catch (e) {
+    return false;
+  }
+}
+
+// ---------- one series: data loading + aggregation (mirrors apexcharts-card GraphEntry) ----------
+class Series {
+  constructor(index, cfg) {
+    this.index = index;
+    this.cfg = cfg;
+    this.raw = []; // [ts, value][] raw history / statistics / generated
+    this.points = []; // computed (grouped) points
+    this.lastFetch = 0;
+    this.lastEnd = 0;
+    this.groupMs = duration(cfg.group_by.duration, `series[${index}].group_by.duration`);
+  }
+
+  get lastState() {
+    return this.points.length ? this.points[this.points.length - 1][1] : null;
+  }
+
+  nowValue(now, before) {
+    const h = this.points;
+    const i = h.findIndex((p, idx) => {
+      if (!before && p[0] > now) return true;
+      if (before && p[0] < now && h[idx + 1] && h[idx + 1][0] > now) return true;
+      return false;
+    });
+    return i === -1 ? null : h[i][1];
+  }
+
+  minMax(start, end) {
+    const h = this.points;
+    if (!h.length) return undefined;
+    let from = start;
+    const firstIn = h.findIndex((p) => p[0] >= start) - 1;
+    if (firstIn >= 0) from = h[firstIn][0];
+    let min = null;
+    let max = null;
+    for (const [t, v] of h) {
+      if (v === null || t < from || t > end) continue;
+      if (min === null || v < min) min = v;
+      if (max === null || v > max) max = v;
+    }
+    return { min, max };
+  }
+
+  _parse(value, item, last) {
+    let v = value;
+    if (this.cfg.transform) {
+      v = new Function('x', 'hass', 'entity', `'use strict'; ${this.cfg.transform}`).call(this, v, this.hass, item);
+    }
+    let n = parseFloat(v);
+    n = Number.isNaN(n) ? null : n;
+    if (n === null) {
+      if (this.cfg.fill_raw === 'zero') n = 0;
+      else if (this.cfg.fill_raw === 'last') n = last.v;
+    } else last.v = n;
+    return n;
+  }
+
+  async update(hass, start, end, force) {
+    this.hass = hass;
+    const cfg = this.cfg;
+    const entity = hass.states[cfg.entity];
+    let startHistory = start.getTime();
+    if (cfg.group_by.func !== 'raw') {
+      const range = end.getTime() - start.getTime();
+      const n = Math.floor(range / this.groupMs) + (range % this.groupMs > 0 ? 1 : 0);
+      startHistory = end.getTime() - (n + 1) * this.groupMs;
+    }
+
+    if (cfg.data_generator) {
+      const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+      try {
+        const fn = new AsyncFunction('entity', 'start', 'end', 'hass', 'moment', `'use strict'; ${cfg.data_generator}`);
+        const data = await fn(entity, start, end, hass, moment);
+        this.raw = (data || []).map(([t, v]) => [new Date(t).getTime(), v === null || v === undefined ? null : Number(v)]);
+      } catch (e) {
+        const f = cfg.data_generator.trim();
+        throw new Error(`${e.name}: ${e.message} in '${f.length > 100 ? f.slice(0, 98) + '...' : f}'`);
+      }
+    } else if (cfg.statistics) {
+      if (!force && Date.now() - this.lastFetch < MIN_STATISTICS_REFETCH_MS && this.lastEnd === end.getTime()) {
+        // keep data
+      } else {
+        const st = cfg.statistics;
+        const period = st.period || 'hour';
+        const res = await hass.callWS({
+          type: 'recorder/statistics_during_period',
+          start_time: new Date(startHistory).toISOString(),
+          end_time: end.toISOString(),
+          statistic_ids: [cfg.entity],
+          period,
+          types: [st.type || 'mean'],
+        });
+        const half = { '5minute': 150000, hour: 1800000, day: 43200000, week: 259200000, month: 1296000000 }[period] ?? 1800000;
+        const last = { v: null };
+        this.raw = (res?.[cfg.entity] || []).map((item) => {
+          const s = typeof item.start === 'number' ? item.start : new Date(item.start).getTime();
+          const e = typeof item.end === 'number' ? item.end : new Date(item.end).getTime();
+          const t = !st.align || st.align === 'middle' ? s + half : st.align === 'start' ? s : e;
+          return [t, this._parse(item[st.type || 'mean'], item, last)];
+        });
+        this.lastFetch = Date.now();
+        this.lastEnd = end.getTime();
+      }
+    } else {
+      // Incremental state history: only fetch what is new since the last fetch.
+      const keepFrom = startHistory - 1;
+      const canAppend = this.raw.length && this.lastFetch && this.lastEnd >= keepFrom && !force;
+      if (canAppend && Date.now() - this.lastFetch < MIN_HISTORY_REFETCH_MS) {
+        // throttled
+      } else {
+        const from = canAppend ? this.lastEnd : keepFrom;
+        const needAttrs = !!cfg.attribute;
+        const res = await hass.callWS({
+          type: 'history/history_during_period',
+          start_time: new Date(from).toISOString(),
+          end_time: end.toISOString(),
+          entity_ids: [cfg.entity],
+          minimal_response: !needAttrs && !cfg.transform,
+          no_attributes: !needAttrs && !cfg.transform,
+          significant_changes_only: false,
+          include_start_time_state: !canAppend,
+        });
+        const rows = res?.[cfg.entity] || [];
+        const last = { v: this.raw.length ? this.raw[this.raw.length - 1][1] : null };
+        let attrs = {};
+        const pts = rows.map((r) => {
+          if (r.a) attrs = r.a;
+          const tu = (r.lu ?? r.lc) * 1000;
+          const tc = (r.lc ?? r.lu) * 1000;
+          const item = { entity_id: cfg.entity, state: r.s, attributes: attrs, last_changed: new Date(tc).toISOString(), last_updated: new Date(tu).toISOString() };
+          const value = cfg.attribute ? attrs?.[cfg.attribute] : r.s;
+          return [cfg.attribute ? tu : tc, this._parse(value, item, last)];
+        });
+        if (canAppend) {
+          const lastT = this.raw[this.raw.length - 1][0];
+          this.raw.push(...pts.filter((p) => p[0] > lastT));
+          const firstKeep = this.raw.findIndex((p) => p[0] >= keepFrom);
+          if (firstKeep > 1) this.raw = this.raw.slice(firstKeep - 1);
+        } else this.raw = pts;
+        this.lastFetch = Date.now();
+        this.lastEnd = end.getTime();
+      }
+    }
+
+    if (cfg.group_by.func !== 'raw') {
+      const res = this._bucket(startHistory, end.getTime());
+      if ([undefined, 'line', 'area'].includes(cfg.type)) while (res.length && res[0][1] === null) res.shift();
+      this.points = res;
+    } else {
+      // keep one point before the range so lines start at the left edge
+      const firstIn = this.raw.findIndex((p) => p[0] >= start.getTime());
+      if (firstIn > 0) this.points = this.raw.slice(firstIn - 1);
+      else if (firstIn === -1 && this.raw.length) this.points = this.raw.slice(-1);
+      else this.points = this.raw.slice();
+    }
+  }
+
+  _bucket(from, to) {
+    const step = this.groupMs;
+    const ts = [];
+    for (let t = to; t >= from; t -= step) ts.push(t);
+    ts.reverse();
+    const buckets = ts.map((t) => ({ t, data: [] }));
+    let bi = 1;
+    for (const p of this.raw) {
+      while (bi < buckets.length && p[0] >= buckets[bi].t) bi++;
+      if (bi < buckets.length && p[0] >= buckets[bi - 1].t) buckets[bi - 1].data.push(p);
+    }
+    const fill = this.cfg.group_by.fill;
+    const now = Date.now();
+    let lastNonNull = null;
+    buckets.forEach((b, i) => {
+      if (!b.data.length) {
+        if (fill === 'last' && (b.t <= now || this.cfg.data_generator)) b.data[0] = [b.t, lastNonNull];
+        else if (fill === 'zero' && (b.t <= now || this.cfg.data_generator)) b.data[0] = [b.t, 0];
+        else if (fill === 'null') b.data[0] = [b.t, null];
+      } else lastNonNull = b.data[b.data.length - 1][1];
+      if (this.cfg.group_by.start_with_last) {
+        if (i > 0) {
+          if (!b.data.length || b.data[0][0] !== b.t) {
+            const prev = buckets[i - 1].data;
+            if (prev.length) b.data.unshift([b.t, prev[prev.length - 1][1]]);
+          }
+        } else {
+          const after = this.raw.findIndex((p) => p[0] > b.t);
+          if (after > 0) b.data.unshift([b.t, this.raw[after - 1][1]]);
+        }
+      }
+    });
+    buckets.shift();
+    buckets.pop();
+    while (buckets.length && (!buckets[buckets.length - 1].data.length || (buckets[buckets.length - 1].data.length === 1 && buckets[buckets.length - 1].data[0][1] === null))) buckets.pop();
+    const f = AGG[this.cfg.group_by.func];
+    return buckets.map((b) => [b.t, f(b.data)]);
+  }
+}
+
+const nn = (items) => items.filter((i) => i[1] !== null);
+const AGG = {
+  sum: (items) => {
+    if (!items.length) return 0;
+    let li = 0;
+    return items.reduce((s, e, i) => {
+      if (e[1] === null) return s + (items[li][1] ?? 0);
+      li = i;
+      return s + e[1];
+    }, 0);
+  },
+  avg: (items) => {
+    const a = nn(items);
+    return a.length ? AGG.sum(a) / a.length : null;
+  },
+  min: (items) => {
+    const a = nn(items);
+    return a.length ? Math.min(...a.map((i) => i[1])) : null;
+  },
+  max: (items) => {
+    const a = nn(items);
+    return a.length ? Math.max(...a.map((i) => i[1])) : null;
+  },
+  last: (items) => (items.length ? items[items.length - 1][1] : null),
+  first: (items) => (items.length ? items[0][1] : null),
+  median: (items) => {
+    const a = nn(items).map((i) => i[1]).sort((x, y) => x - y);
+    if (!a.length) return null;
+    const mid = Math.floor((a.length - 1) / 2);
+    return a.length % 2 ? a[mid] : (a[mid] + a[mid + 1]) / 2;
+  },
+  delta: (items) => {
+    const mx = AGG.max(items);
+    const mn = AGG.min(items);
+    return mx === null || mn === null ? null : mx - mn;
+  },
+  diff: (items) => {
+    const a = nn(items);
+    return a.length ? a[a.length - 1][1] - a[0][1] : null;
+  },
+};
+
+// ---------- y-axis min/max syntax: number | 'auto' | '~soft' | '|absolute offset|' ----------
+function minMaxType(value) {
+  if (typeof value === 'number') return [value, 'fixed'];
+  if (value === undefined || value === 'auto') return [undefined, 'auto'];
+  const m = String(value).match(/[+-]?\d+(\.\d+)?/g);
+  if (!m || m.length !== 1) throw new Error(`Bad yaxis min/max format: ${value}`);
+  const f = parseFloat(m[0]);
+  if (value.startsWith('~')) return [f, 'soft'];
+  if (value.startsWith('|') && value.endsWith('|')) return [f, 'absolute'];
+  throw new Error(`Bad yaxis min/max format: ${value}`);
+}
+function applyMinMax(isMin, value, conf, type) {
+  if (type === 'soft') return (isMin && value > conf) || (!isMin && value < conf) ? conf : value;
+  if (type === 'absolute') return value + conf;
+  return value;
+}
+
+// ---------- "now" marker plugin (dashed line + vertical label, like apexcharts) ----------
+const nowPlugin = {
+  id: 'cgcNow',
+  afterDatasetsDraw(chart, _args, opts) {
+    if (!opts || !opts.show) return;
+    const x = chart.scales.x.getPixelForValue(Date.now() + (opts.shift || 0));
+    const { top, bottom, left, right } = chart.chartArea;
+    if (x < left || x > right) return;
+    const ctx = chart.ctx;
+    ctx.save();
+    ctx.strokeStyle = opts.color;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x, top);
+    ctx.lineTo(x, bottom);
+    ctx.stroke();
+    if (opts.label) {
+      ctx.setLineDash([]);
+      ctx.font = '11px var(--ha-font-family-body, Roboto, sans-serif)';
+      const w = ctx.measureText(opts.label).width + 8;
+      ctx.translate(x, top);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillStyle = opts.color;
+      ctx.fillRect(-w, -8, w, 16);
+      ctx.fillStyle = opts.textColor;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(opts.label, -w + 4, 0);
+    }
+    ctx.restore();
+  },
+};
+
+// ---------- the card ----------
+class ChartjsGraphCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' });
+    this._headerState = [];
+    this._updating = false;
+    this._pending = false;
+  }
+
+  static getStubConfig() {
+    return { graph_span: '24h', header: { show: true, title: 'Graph' }, series: [{ entity: 'sun.sun', attribute: 'elevation' }] };
+  }
+
+  setConfig(config) {
+    let c = JSON.parse(JSON.stringify(config));
+    if (c.entities && !c.series) c.series = c.entities;
+    if (!Array.isArray(c.series) || !c.series.length) throw new Error(`${CARD}: 'series' is required`);
+    if (c.all_series_config) c.series = c.series.map((s) => mergeDeep(JSON.parse(JSON.stringify(c.all_series_config)), s));
+    if (c.span?.start && c.span?.end) throw new Error(`span: Only one of 'start' or 'end' is allowed.`);
+    this._graphSpan = duration(c.graph_span || '24h', 'graph_span');
+    this._offset = c.span?.offset ? duration(c.span.offset, 'span.offset') : 0;
+    this._interval = c.update_interval ? duration(c.update_interval, 'update_interval') : 0;
+    this._delay = c.update_delay ? duration(c.update_delay, 'update_delay') : 1500;
+    const palette = c.color_list || DEFAULT_COLORS;
+    c.series.forEach((s, i) => {
+      s.index = i;
+      s.color = s.color || palette[i % palette.length];
+      s.type = s.type || 'line';
+      s.fill_raw = s.fill_raw || 'null';
+      s.extend_to = s.extend_to !== undefined ? s.extend_to : 'end';
+      s.group_by = { duration: '1h', func: 'raw', fill: 'last', ...(s.group_by || {}) };
+      s.show = {
+        in_legend: true, legend_value: true, in_header: true, in_chart: true,
+        name_in_header: true, null_in_header: true, zero_in_header: true, offset_in_name: true,
+        ...(s.show || {}),
+      };
+      s._offset = s.offset ? duration(s.offset, `series[${i}].offset`) : 0;
+      s._timeDelta = s.time_delta ? duration(s.time_delta, `series[${i}].time_delta`) : 0;
+    });
+    if (c.yaxis && c.yaxis.length > 1) {
+      if (c.series.some((s) => s.show.in_chart && !s.yaxis_id)) throw new Error(`Multiple yaxis detected: Some series are missing the 'yaxis_id' configuration.`);
+      if (c.yaxis.some((y) => !y.id)) throw new Error(`Multiple yaxis detected: Some yaxis are missing an 'id'.`);
+    }
+    this._yaxis = (c.yaxis || [{}]).map((y, i) => {
+      const [min, minType] = minMaxType(y.min);
+      const [max, maxType] = minMaxType(y.max);
+      return { ...y, key: i === 0 ? 'y' : `y${i}`, min, minType, max, maxType };
+    });
+    this._config = c;
+    this._series = c.series.map((s, i) => (s.entity ? new Series(i, s) : undefined));
+    this._entities = [];
+    this._headerState = [];
+    this._destroyChart();
+    this._renderShell();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (!this._config) return;
+    let changed = false;
+    this._config.series.forEach((s, i) => {
+      const st = hass.states[s.entity];
+      if (st !== this._entities[i]) {
+        this._entities[i] = st;
+        changed = true;
+        if (st && s.show.in_header === 'raw') {
+          this._headerState[i] = parseFloat(s.attribute ? st.attributes[s.attribute] : st.state);
+        }
+      }
+    });
+    const missing = this._config.series.filter((s, i) => !this._entities[i]).map((s) => s.entity);
+    if (missing.length) {
+      this._renderWarning(missing);
+      return;
+    }
+    if (!this._chart && this.isConnected) this._initChart();
+    else if (changed && !this._interval) this._scheduleUpdate(this._delay);
+  }
+
+  connectedCallback() {
+    if (this._config && this._hass && !this._chart) this._initChart();
+    if (this._interval) {
+      clearInterval(this._timer);
+      this._timer = setInterval(() => this._scheduleUpdate(0), this._interval);
+    }
+    // keep the "now" line and span moving even without state changes
+    clearInterval(this._tick);
+    this._tick = setInterval(() => this._scheduleUpdate(0, true), 60000);
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._timer);
+    clearInterval(this._tick);
+  }
+
+  getCardSize() {
+    return 4;
+  }
+
+  getGridOptions() {
+    return { columns: 12, min_columns: 6, rows: this._config?.section_mode ? 4 : 'auto' };
+  }
+
+  // ----- rendering -----
+  _renderShell() {
+    const c = this._config;
+    const h = c.header || {};
+    const showHeader = h.show && (h.show_states || !h.standard_format);
+    this.shadowRoot.innerHTML = `
+      <style>
+        ha-card { position: relative; overflow: hidden; height: ${c.section_mode ? '100%' : 'auto'}; }
+        .wrapper { display: grid; grid-template-rows: min-content 1fr; height: 100%; }
+        #header { padding: 8px 16px 0; overflow: hidden; }
+        #header.floating { position: absolute; top: 0; left: 0; right: 0; z-index: 1; }
+        #title { color: var(--secondary-text-color); font-size: 16px; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding-bottom: 5px; }
+        #states { display: flex; justify-content: space-between; flex-flow: row wrap; margin: -5px; }
+        #states > div { margin: 5px; flex: 0 0 10%; cursor: pointer; }
+        .value { display: table; white-space: nowrap; }
+        .value .state { font-size: 1.8em; font-weight: 500; }
+        .value .uom { font-size: 1em; font-weight: 400; opacity: 0.8; }
+        .name { font-size: 0.8em; font-weight: 300; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+        #graph { position: relative; min-height: 0; padding: 0 4px 4px; ${c.section_mode ? 'height: 100%;' : ''} }
+        canvas { display: block; }
+        .warning { padding: 16px; color: var(--warning-color, #ffa600); }
+      </style>
+      <ha-card ${h.standard_format && h.title ? `header="${h.title.replace(/"/g, '&quot;')}"` : ''}>
+        <div class="wrapper">
+          ${showHeader ? `<div id="header" class="${h.floating ? 'floating' : ''}">${!h.standard_format && h.title ? `<div id="title"></div>` : ''}${h.show_states ? '<div id="states"></div>' : ''}</div>` : '<div></div>'}
+          <div id="graph"><canvas></canvas></div>
+        </div>
+      </ha-card>`;
+    const t = this.shadowRoot.getElementById('title');
+    if (t) t.textContent = h.title;
+  }
+
+  _renderWarning(missing) {
+    this._destroyChart();
+    this.shadowRoot.innerHTML = `<ha-card><div class="warning" style="padding:16px;color:var(--warning-color,#ffa600)"></div></ha-card>`;
+    this.shadowRoot.querySelector('.warning').textContent = `Entity not available: ${missing.join(', ')}`;
+    this._warned = true;
+  }
+
+  _renderStates() {
+    const el = this.shadowRoot.getElementById('states');
+    if (!el) return;
+    const c = this._config;
+    el.innerHTML = '';
+    c.series.forEach((s, i) => {
+      const v = this._headerState[i];
+      if (!s.show.in_header || (!s.show.null_in_header && (v === null || v === undefined)) || (!s.show.zero_in_header && v === 0)) return;
+      const d = document.createElement('div');
+      const color = c.header?.colorize_states ? `color:${toRgba(s.color, this)};` : '';
+      d.innerHTML = `<div class="value"><span class="state" style="${color}"></span> <span class="uom"></span></div>${s.show.name_in_header ? '<div class="name"></div>' : ''}`;
+      d.querySelector('.state').textContent = v === 0 ? '0' : formatNumber(v, this._hass, s.float_precision) ?? 'N/A';
+      d.querySelector('.uom').textContent = this._uom(i);
+      if (s.show.name_in_header) d.querySelector('.name').textContent = this._name(i);
+      d.addEventListener('click', () => this._moreInfo(s.entity));
+      el.appendChild(d);
+    });
+  }
+
+  _moreInfo(entityId) {
+    const e = new Event('hass-more-info', { bubbles: true, composed: true });
+    e.detail = { entityId };
+    this.dispatchEvent(e);
+  }
+
+  _name(i) {
+    const s = this._config.series[i];
+    const st = this._entities[i];
+    const n = s.name || st?.attributes?.friendly_name || s.entity || '';
+    return n + (s.show.offset_in_name && s.offset ? ` (${s.offset})` : '');
+  }
+
+  _uom(i) {
+    const s = this._config.series[i];
+    return s.unit ?? this._entities[i]?.attributes?.unit_of_measurement ?? '';
+  }
+
+  _spanDates() {
+    const c = this._config;
+    let end = new Date();
+    let start = new Date(end.getTime() - this._graphSpan + 1);
+    if (c.span?.start) {
+      start = moment().startOf(c.span.start).toDate();
+      end = new Date(start.getTime() + this._graphSpan);
+    } else if (c.span?.end) {
+      end = new Date(moment().endOf(c.span.end).toDate().getTime() + 1);
+      start = new Date(end.getTime() - this._graphSpan + 1);
+    }
+    if (this._offset) {
+      start = new Date(start.getTime() + this._offset);
+      end = new Date(end.getTime() + this._offset);
+    }
+    return { start, end };
+  }
+
+  _translateApex(apex) {
+    // Map the commonly used apex_config keys onto Chart.js. Unknown keys are ignored.
+    const o = {};
+    if (!apex) return o;
+    if (apex.legend?.show === false) mergeDeep(o, { plugins: { legend: { display: false } } });
+    if (apex.legend?.position) mergeDeep(o, { plugins: { legend: { position: apex.legend.position } } });
+    if (apex.tooltip?.enabled === false) mergeDeep(o, { plugins: { tooltip: { enabled: false } } });
+    if (apex.grid?.show === false) mergeDeep(o, { scales: { y: { grid: { display: false } } } });
+    if (apex.xaxis?.labels?.show === false) mergeDeep(o, { scales: { x: { ticks: { display: false } } } });
+    if (apex.chart?.height) this._fixedHeight = typeof apex.chart.height === 'number' ? `${apex.chart.height}px` : apex.chart.height;
+    const ya = Array.isArray(apex.yaxis) ? apex.yaxis : apex.yaxis ? [apex.yaxis] : [];
+    ya.forEach((y, i) => {
+      const k = i === 0 ? 'y' : `y${i}`;
+      if (y?.tickAmount) mergeDeep(o, { scales: { [k]: { ticks: { maxTicksLimit: y.tickAmount + 1 } } } });
+      if (y?.show === false) mergeDeep(o, { scales: { [k]: { display: false } } });
+    });
+    return o;
+  }
+
+  _initChart() {
+    const canvas = this.shadowRoot.querySelector('canvas');
+    if (!canvas || !this._hass) return;
+    const c = this._config;
+    const hass = this._hass;
+    const text = toRgba('var(--primary-text-color)', this) || '#ddd';
+    const gridColor = toRgba('var(--divider-color)', this, 1) || 'rgba(127,127,127,0.3)';
+    const h12 = use12h(hass, c);
+    const lang = hass.locale?.language || hass.language || navigator.language;
+    this._fixedHeight = undefined;
+    const apexOpts = this._translateApex(c.apex_config);
+
+    const scales = {
+      x: {
+        type: 'time',
+        grid: { display: false },
+        border: { display: true, color: gridColor },
+        ticks: {
+          color: text,
+          maxRotation: 0,
+          autoSkipPadding: 12,
+          font: { size: 11 },
+          callback(value) {
+            // Localised labels via Intl (HA language + 12/24h), independent of moment locales.
+            const unit = this._unit;
+            const d = new Date(value);
+            const opt =
+              unit === 'minute' || unit === 'hour' || unit === 'second'
+                ? { hour: '2-digit', minute: '2-digit', hour12: h12 }
+                : unit === 'day' || unit === 'week'
+                  ? { day: 'numeric', month: 'short' }
+                  : unit === 'month'
+                    ? { month: 'short', year: '2-digit' }
+                    : { year: 'numeric' };
+            return new Intl.DateTimeFormat(lang, opt).format(d);
+          },
+        },
+        time: {
+          tooltipFormat: h12 ? 'ddd D MMM, h:mm a' : 'ddd D MMM, HH:mm',
+          displayFormats: { minute: h12 ? 'h:mm a' : 'HH:mm', hour: h12 ? 'hh:mm a' : 'HH:mm', day: 'D MMM', week: 'D MMM', month: 'MMM YYYY' },
+        },
+      },
+    };
+    this._yaxis.forEach((y, i) => {
+      scales[y.key] = {
+        type: 'linear',
+        position: y.opposite ? 'right' : 'left',
+        display: y.show !== false,
+        grid: { display: i === 0, color: gridColor, tickBorderDash: [3, 3], drawTicks: false },
+        border: { display: false, dash: [3, 3] },
+        ticks: {
+          color: text,
+          font: { size: 11 },
+          padding: 6,
+          callback: (v) => formatAxis(v, hass, y.decimals),
+        },
+        afterBuildTicks: (scale) => apexTicks(scale),
+      };
+    });
+
+    const datasets = c.series
+      .filter((s) => s.show.in_chart)
+      .map((s) => this._dataset(s));
+
+    const options = mergeDeep(
+      {
+        animation: false,
+        responsive: true,
+        maintainAspectRatio: !c.section_mode && !this._fixedHeight,
+        aspectRatio: 1.55,
+        parsing: false,
+        normalized: true,
+        interaction: { mode: 'nearest', axis: 'x', intersect: false },
+        layout: { padding: { top: 6, right: 8 } },
+        scales,
+        plugins: {
+          legend: {
+            display: c.series.some((s) => s.show.in_chart && s.show.in_legend),
+            position: 'bottom',
+            labels: {
+              color: text,
+              usePointStyle: true,
+              pointStyle: 'circle',
+              boxWidth: 8,
+              boxHeight: 8,
+              font: { size: 12 },
+              sort: (a, b) => a.datasetIndex - b.datasetIndex,
+              filter: (item) => c.series.filter((s) => s.show.in_chart)[item.datasetIndex]?.show.in_legend !== false,
+              generateLabels: (chart) => {
+                const items = Chart.defaults.plugins.legend.labels.generateLabels(chart);
+                const inChart = c.series.filter((s) => s.show.in_chart);
+                return items.map((it) => {
+                  const s = inChart[it.datasetIndex];
+                  if (s?.show.legend_value) {
+                    const v = this._headerState[s.index];
+                    it.text = `${it.text}: ${v === null || v === undefined ? 'N/A' : formatNumber(v, hass, s.float_precision)} ${this._uom(s.index)}`.trim();
+                  }
+                  it.fillStyle = toRgba(s.color, this);
+                  it.strokeStyle = it.fillStyle;
+                  it.fontColor = text;
+                  return it;
+                });
+              },
+            },
+          },
+          tooltip: {
+            backgroundColor: toRgba('var(--card-background-color)', this) || '#222',
+            titleColor: text,
+            bodyColor: text,
+            borderColor: gridColor,
+            borderWidth: 1,
+            usePointStyle: true,
+            callbacks: {
+              title: (items) =>
+                items.length
+                  ? new Intl.DateTimeFormat(lang, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: h12 }).format(new Date(items[0].parsed.x))
+                  : '',
+              label: (ctx) => {
+                const s = c.series.filter((x) => x.show.in_chart)[ctx.datasetIndex];
+                const v = ctx.parsed.y;
+                return ` ${this._name(s.index)}: ${v === null ? 'N/A' : formatNumber(s.invert ? -v : v, hass, s.float_precision)} ${this._uom(s.index)}`;
+              },
+              labelColor: (ctx) => {
+                const col = toRgba(c.series.filter((x) => x.show.in_chart)[ctx.datasetIndex].color, this);
+                return { borderColor: col, backgroundColor: col };
+              },
+            },
+          },
+          cgcNow: {
+            show: !!c.now?.show,
+            label: c.now?.label,
+            color: toRgba(c.now?.color || 'var(--primary-color)', this),
+            textColor: contrastText(toRgba(c.now?.color || 'var(--primary-color)', this)),
+          },
+        },
+      },
+      apexOpts,
+      c.chartjs_options || {},
+    );
+    if (this._fixedHeight) this.shadowRoot.getElementById('graph').style.height = this._fixedHeight;
+    this._chart = new Chart(canvas, { type: 'line', data: { datasets }, options, plugins: [nowPlugin] });
+    this._scheduleUpdate(0, true);
+  }
+
+  _dataset(s) {
+    const color = toRgba(s.color, this);
+    const opacity = s.opacity !== undefined ? s.opacity : s.type === 'area' ? DEFAULT_AREA_OPACITY : 1;
+    const yIdx = s.yaxis_id ? this._yaxis.findIndex((y) => y.id === s.yaxis_id) : 0;
+    const base = {
+      label: this._name(s.index),
+      data: [],
+      yAxisID: this._yaxis[Math.max(yIdx, 0)].key,
+      hidden: !!s.show.hidden_by_default,
+      order: s.type === 'column' ? 2 : 1,
+    };
+    if (s.type === 'column') {
+      return {
+        ...base,
+        type: 'bar',
+        backgroundColor: toRgba(color, this, opacity),
+        borderColor: color,
+        borderWidth: s.stroke_width ?? 0,
+        borderSkipped: 'bottom',
+        barPercentage: 1,
+        categoryPercentage: 0.8,
+        grouped: false,
+      };
+    }
+    const curve = s.curve || 'smooth';
+    return {
+      ...base,
+      type: 'line',
+      borderColor: color,
+      backgroundColor: s.type === 'area' ? toRgba(color, this, opacity) : color,
+      fill: s.type === 'area' ? 'origin' : false,
+      borderWidth: s.stroke_width ?? 5,
+      borderDash: s.stroke_dash ? [].concat(s.stroke_dash, s.stroke_dash).slice(0, 2) : undefined,
+      pointRadius: 0,
+      pointHoverRadius: 4,
+      pointHitRadius: 6,
+      spanGaps: false,
+      stepped: curve === 'stepline' ? 'before' : false,
+      tension: curve === 'smooth' ? 0.4 : 0,
+      cubicInterpolationMode: curve === 'monotoneCubic' ? 'monotone' : 'default',
+    };
+  }
+
+  _scheduleUpdate(delay, force) {
+    if (force) this._forceNext = true;
+    clearTimeout(this._debounce);
+    this._debounce = setTimeout(() => this._update(), delay);
+  }
+
+  async _update() {
+    if (!this._chart || !this._hass || !this._series) return;
+    if (this._updating) {
+      this._pending = true;
+      return;
+    }
+    this._updating = true;
+    const force = !!this._forceNext;
+    this._forceNext = false;
+    const c = this._config;
+    const { start, end } = this._spanDates();
+    const now = Date.now();
+    try {
+      await Promise.all(
+        this._series.map((g, i) => {
+          if (!g) return undefined;
+          const off = c.series[i]._offset;
+          return g.update(this._hass, new Date(start.getTime() + off), new Date(end.getTime() + off), force);
+        }),
+      );
+      const inChart = c.series.filter((s) => s.show.in_chart);
+      inChart.forEach((s, di) => {
+        const g = this._series[s.index];
+        const shift = s._offset - s._timeDelta;
+        let data = g.points.map(([t, v]) => [t - shift, v]);
+        if (s.type !== 'column' && s.extend_to && data.length) {
+          const last = data[data.length - 1];
+          if (s.extend_to === 'end' && last[0] < end.getTime()) data.push([end.getTime(), last[1]]);
+          else if (s.extend_to === 'now' && last[0] < now) data.push([now, last[1]]);
+        }
+        if (s.invert) data = data.map(([t, v]) => [t, v === null ? null : -v]);
+        const ds = this._chart.data.datasets[di];
+        ds.data = data.map(([x, y]) => ({ x, y }));
+        ds.label = this._name(s.index);
+      });
+      c.series.forEach((s, i) => {
+        const g = this._series[i];
+        if (!g) return;
+        const ih = s.show.in_header;
+        if (ih && ih !== 'raw') {
+          if (ih === 'before_now' || ih === 'after_now') this._headerState[i] = g.nowValue(now + s._offset, ih === 'before_now');
+          else this._headerState[i] = g.lastState;
+        }
+      });
+      // x range
+      let endX = end.getTime();
+      const onlyGrouped = inChart.length > 0 && inChart.every((s) => s.group_by.func !== 'raw');
+      if (onlyGrouped) endX -= Math.min(...inChart.map((s) => duration(s.group_by.duration, 'group_by.duration')));
+      this._chart.options.scales.x.min = start.getTime();
+      this._chart.options.scales.x.max = endX;
+      // y ranges
+      this._yaxis.forEach((y) => {
+        const sc = this._chart.options.scales[y.key];
+        const ids = c.series.filter((s) => s.show.in_chart && ((s.yaxis_id && s.yaxis_id === y.id) || (!s.yaxis_id && y.key === 'y'))).map((s) => s.index);
+        let mn = null;
+        let mx = null;
+        ids.forEach((id) => {
+          const off = c.series[id]._offset;
+          const m = this._series[id]?.minMax(start.getTime() + off, end.getTime() + off);
+          if (!m) return;
+          let { min, max } = m;
+          if (c.series[id].invert) [min, max] = [max === null ? null : -max, min === null ? null : -min];
+          if (min !== null && (mn === null || min < mn)) mn = min;
+          if (max !== null && (mx === null || max > mx)) mx = max;
+        });
+        if (y.align_to !== undefined) {
+          if (mn !== null && y.minType !== 'fixed' && mn % y.align_to !== 0) mn = mn >= 0 ? mn - (mn % y.align_to) : -(y.align_to + (mn % y.align_to) - mn);
+          if (mx !== null && y.maxType !== 'fixed' && mx % y.align_to !== 0) mx = mx >= 0 ? y.align_to - (mx % y.align_to) + mx : (mx % y.align_to) - mx;
+        }
+        sc.min = y.minType === 'fixed' ? y.min : y.minType === 'auto' || mn === null ? undefined : applyMinMax(true, mn, y.min, y.minType);
+        sc.max = y.maxType === 'fixed' ? y.max : y.maxType === 'auto' || mx === null ? undefined : applyMinMax(false, mx, y.max, y.maxType);
+      });
+      this._chart.update('none');
+      this._renderStates();
+    } catch (e) {
+      console.error(`${CARD}:`, e);
+      this._showError(e.message);
+    }
+    this._updating = false;
+    if (this._pending) {
+      this._pending = false;
+      this._scheduleUpdate(this._delay);
+    }
+  }
+
+  _showError(msg) {
+    let el = this.shadowRoot.getElementById('err');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'err';
+      el.style.cssText = 'padding:4px 16px;color:var(--error-color,#db4437);font-size:12px';
+      this.shadowRoot.querySelector('ha-card')?.appendChild(el);
+    }
+    el.textContent = msg;
+  }
+
+  _destroyChart() {
+    if (this._chart) {
+      this._chart.destroy();
+      this._chart = undefined;
+    }
+  }
+}
+
+if (!customElements.get(CARD)) customElements.define(CARD, ChartjsGraphCard);
+window.customCards = window.customCards || [];
+if (!window.customCards.some((c) => c.type === CARD)) {
+  window.customCards.push({
+    type: CARD,
+    name: 'Chart.js Graph Card',
+    description: 'Time-series graphs on Chart.js (MIT). Accepts apexcharts-card configuration.',
+    preview: false,
+  });
+}
+console.info(`%c ${CARD} %c v${VERSION} `, 'color:#fff;background:#03b2cb;font-weight:700', 'color:#03b2cb');

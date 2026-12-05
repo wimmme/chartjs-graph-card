@@ -1,0 +1,23 @@
+{
+  "name": "chartjs-graph-card",
+  "version": "0.1.0",
+  "description": "Home Assistant time-series graph card on Chart.js (MIT), config-compatible with apexcharts-card",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/card.js --bundle --minify --format=esm --target=es2020 --outfile=dist/chartjs-graph-card.js --legal-comments=eof"
+  },
+  "dependencies": {
+    "chart.js": "^4.5.0",
+    "chartjs-adapter-moment": "^1.0.1",
+    "moment": "^2.30.1",
+    "parse-duration": "^2.1.4"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true
+  }
+}
