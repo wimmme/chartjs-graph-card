@@ -17,10 +17,11 @@ import {
 import 'chartjs-adapter-moment';
 import moment from 'moment';
 import parseDuration from 'parse-duration';
+import zoomPlugin from 'chartjs-plugin-zoom';
 
-Chart.register(LineController, BarController, LineElement, BarElement, PointElement, LinearScale, TimeScale, Filler, Tooltip, Legend);
+Chart.register(zoomPlugin, LineController, BarController, LineElement, BarElement, PointElement, LinearScale, TimeScale, Filler, Tooltip, Legend);
 
-const VERSION = '0.1.1';
+const VERSION = '0.2.0';
 const CARD = 'chartjs-graph-card';
 
 const DEFAULT_COLORS = [
@@ -550,15 +551,20 @@ class ChartjsGraphCard extends HTMLElement {
         .value .uom { font-size: 1em; font-weight: 400; opacity: 0.8; }
         .name { font-size: 0.8em; font-weight: 300; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
         #graph { position: relative; min-height: 0; padding: 0 4px 4px; ${c.section_mode ? 'height: 100%;' : ''} }
-        canvas { display: block; }
+        canvas { display: block; touch-action: pan-y; }
+        #reset { display: none; position: absolute; top: 4px; right: 12px; z-index: 2; border: 1px solid var(--divider-color); border-radius: 12px;
+          background: var(--card-background-color); color: var(--primary-text-color); font-size: 14px; line-height: 20px; padding: 0 8px; cursor: pointer; }
         .warning { padding: 16px; color: var(--warning-color, #ffa600); }
       </style>
       <ha-card ${h.standard_format && h.title ? `header="${h.title.replace(/"/g, '&quot;')}"` : ''}>
         <div class="wrapper">
           ${showHeader ? `<div id="header" class="${h.floating ? 'floating' : ''}">${!h.standard_format && h.title ? `<div id="title"></div>` : ''}${h.show_states ? '<div id="states"></div>' : ''}</div>` : '<div></div>'}
-          <div id="graph"><canvas></canvas></div>
+          <div id="graph"><canvas></canvas><button id="reset" title="Zoom reset">⤺</button></div>
         </div>
       </ha-card>`;
+    this.shadowRoot.getElementById('reset')?.addEventListener('click', () => this._resetZoom());
+    this.shadowRoot.querySelector('canvas')?.addEventListener('dblclick', () => this._resetZoom());
+    this._zoomed = false;
     const t = this.shadowRoot.getElementById('title');
     if (t) t.textContent = h.title;
   }
@@ -772,6 +778,7 @@ class ChartjsGraphCard extends HTMLElement {
               },
             },
           },
+          zoom: this._zoomOptions(),
           cgcNow: {
             show: !!c.now?.show,
             label: c.now?.label,
@@ -831,6 +838,45 @@ class ChartjsGraphCard extends HTMLElement {
     };
   }
 
+  // Zoom/pan on the time axis (native extra, not in apexcharts-card).
+  // Mouse: drag a range to zoom, ctrl+wheel to zoom, shift+drag to pan. Touch: pinch to zoom,
+  // two-finger pan. Double-click/tap or the reset button returns to the configured span.
+  // Disable with `zoom: false`.
+  _zoomOptions() {
+    const c = this._config;
+    if (c.zoom === false) return { zoom: { wheel: { enabled: false }, pinch: { enabled: false }, drag: { enabled: false } }, pan: { enabled: false } };
+    const fine = window.matchMedia?.('(pointer: fine)').matches;
+    const accent = toRgba('var(--primary-color)', this);
+    const done = () => this._setZoomed(true);
+    return mergeDeep(
+      {
+        limits: { x: { minRange: 15 * 60 * 1000 } },
+        zoom: {
+          mode: 'x',
+          wheel: { enabled: !!fine, modifierKey: 'ctrl' },
+          pinch: { enabled: true },
+          drag: { enabled: !!fine, backgroundColor: toRgba(accent, this, 0.15), borderColor: accent, borderWidth: 1 },
+          onZoomComplete: done,
+        },
+        pan: { enabled: true, mode: 'x', modifierKey: fine ? 'shift' : undefined, onPanComplete: done },
+      },
+      isObj(c.zoom) ? c.zoom : {},
+    );
+  }
+
+  _setZoomed(z) {
+    this._zoomed = z;
+    const b = this.shadowRoot.getElementById('reset');
+    if (b) b.style.display = z ? 'block' : 'none';
+  }
+
+  _resetZoom() {
+    if (!this._chart) return;
+    this._chart.resetZoom('none');
+    this._setZoomed(false);
+    this._scheduleUpdate(0);
+  }
+
   _scheduleUpdate(delay, force) {
     if (force) this._forceNext = true;
     clearTimeout(this._debounce);
@@ -885,8 +931,10 @@ class ChartjsGraphCard extends HTMLElement {
       let endX = end.getTime();
       const onlyGrouped = inChart.length > 0 && inChart.every((s) => s.group_by.func !== 'raw');
       if (onlyGrouped) endX -= Math.min(...inChart.map((s) => duration(s.group_by.duration, 'group_by.duration')));
-      this._chart.options.scales.x.min = start.getTime();
-      this._chart.options.scales.x.max = endX;
+      if (!this._zoomed) {
+        this._chart.options.scales.x.min = start.getTime();
+        this._chart.options.scales.x.max = endX;
+      }
       // y ranges
       this._yaxis.forEach((y) => {
         const sc = this._chart.options.scales[y.key];
