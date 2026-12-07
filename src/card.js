@@ -1,6 +1,6 @@
-// chartjs-graph-card — Home Assistant time-series card on Chart.js (MIT).
+// chartjs-card — Home Assistant time-series card on Chart.js (MIT).
 // Reads the apexcharts-card configuration schema, so an existing card only needs
-// `type: custom:chartjs-graph-card`. Native Chart.js options go in `chartjs_options`.
+// `type: custom:chartjs-card`. Native Chart.js options go in `chartjs_options`.
 import {
   Chart,
   LineController,
@@ -21,8 +21,8 @@ import zoomPlugin from 'chartjs-plugin-zoom';
 
 Chart.register(zoomPlugin, LineController, BarController, LineElement, BarElement, PointElement, LinearScale, TimeScale, Filler, Tooltip, Legend);
 
-const VERSION = '0.2.2';
-const CARD = 'chartjs-graph-card';
+const VERSION = '0.3.0';
+const CARD = 'chartjs-card';
 
 const DEFAULT_COLORS = [
   'var(--accent-color)', '#3498db', '#e74c3c', '#9b59b6', '#f1c40f', '#2ecc71',
@@ -35,6 +35,31 @@ const MIN_HISTORY_REFETCH_MS = 5000;
 const MIN_STATISTICS_REFETCH_MS = 60000;
 
 // ---------- helpers ----------
+
+// apexcharts-card `color_threshold`: pick the colour of the highest threshold whose
+// `value` is <= the data point's value. Below the first threshold → the series colour.
+// `thresholds` is pre-sorted ascending by value in setConfig.
+function colorAt(thresholds, v, base) {
+  if (v === null || v === undefined || Number.isNaN(v)) return base;
+  // Below the lowest threshold apexcharts-card keeps the lowest threshold's colour.
+  let col = thresholds.length ? thresholds[0].color : base;
+  for (const t of thresholds) {
+    if (v >= t.value) col = t.color;
+    else break;
+  }
+  return col;
+}
+
+// Read the numeric y-value out of a Chart.js scriptable context (bar/point).
+function ctxY(ctx) {
+  const p = ctx.parsed;
+  if (p && typeof p === 'object' && p.y !== undefined) return p.y;
+  if (typeof p === 'number') return p;
+  const r = ctx.raw;
+  if (Array.isArray(r)) return r[1];
+  if (r && typeof r === 'object') return r.y;
+  return undefined;
+}
 const isObj = (o) => o && typeof o === 'object' && !Array.isArray(o);
 function mergeDeep(target, ...sources) {
   for (const src of sources) {
@@ -467,6 +492,9 @@ class ChartjsGraphCard extends HTMLElement {
       };
       s._offset = s.offset ? duration(s.offset, `series[${i}].offset`) : 0;
       s._timeDelta = s.time_delta ? duration(s.time_delta, `series[${i}].time_delta`) : 0;
+      if (Array.isArray(s.color_threshold) && s.color_threshold.length) {
+        s._thresholds = s.color_threshold.slice().sort((a, b) => a.value - b.value);
+      }
     });
     if (c.yaxis && c.yaxis.length > 1) {
       if (c.series.some((s) => s.show.in_chart && !s.yaxis_id)) throw new Error(`Multiple yaxis detected: Some series are missing the 'yaxis_id' configuration.`);
@@ -834,12 +862,15 @@ class ChartjsGraphCard extends HTMLElement {
       hidden: !!s.show.hidden_by_default,
       order: s.type === 'column' ? 2 : 1,
     };
+    const th = s._thresholds;
     if (s.type === 'column') {
       return {
         ...base,
         type: 'bar',
-        backgroundColor: toRgba(color, this, opacity),
-        borderColor: color,
+        backgroundColor: th
+          ? (ctx) => toRgba(colorAt(th, ctxY(ctx), s.color), this, opacity)
+          : toRgba(color, this, opacity),
+        borderColor: th ? (ctx) => toRgba(colorAt(th, ctxY(ctx), s.color), this) : color,
         borderWidth: s.stroke_width ?? 0,
         borderSkipped: 'bottom',
         barPercentage: 1,
@@ -863,6 +894,15 @@ class ChartjsGraphCard extends HTMLElement {
       stepped: curve === 'stepline' ? 'before' : false,
       tension: curve === 'smooth' ? 0.4 : 0,
       cubicInterpolationMode: curve === 'monotoneCubic' ? 'monotone' : 'default',
+      segment: th
+        ? {
+            borderColor: (ctx) => toRgba(colorAt(th, ctxY(ctx.p1), s.color), this),
+            backgroundColor:
+              s.type === 'area'
+                ? (ctx) => toRgba(colorAt(th, ctxY(ctx.p1), s.color), this, opacity)
+                : undefined,
+          }
+        : undefined,
     };
   }
 
@@ -1022,8 +1062,8 @@ window.customCards = window.customCards || [];
 if (!window.customCards.some((c) => c.type === CARD)) {
   window.customCards.push({
     type: CARD,
-    name: 'Chart.js Graph Card',
-    description: 'Time-series graphs on Chart.js (MIT). Accepts apexcharts-card configuration.',
+    name: 'Chart.js Card',
+    description: 'Time-series graphs on Chart.js (MIT). Drop-in successor to apexcharts-card.',
     preview: false,
   });
 }
