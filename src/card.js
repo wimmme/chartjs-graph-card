@@ -26,7 +26,7 @@ Chart.register(zoomPlugin, LineController, BarController, DoughnutController, Pi
 Chart.register(DataLabels);
 Chart.defaults.plugins.datalabels = { ...(Chart.defaults.plugins.datalabels || {}), display: false };
 
-const VERSION = '0.6.0';
+const VERSION = '0.7.0';
 const CARD = 'chartjs-card';
 
 const DEFAULT_COLORS = [
@@ -1293,6 +1293,22 @@ class ChartjsGraphCard extends HTMLElement {
     };
     const th = s._thresholds;
     const stacked = !!this._config.stacked;
+    if (s.type === 'scatter') {
+      const r = s.stroke_width ?? 3;
+      return {
+        ...base,
+        type: 'line',
+        showLine: false,
+        borderColor: color,
+        backgroundColor: color,
+        pointRadius: r,
+        pointHoverRadius: r + 2,
+        pointHitRadius: 6,
+        pointBackgroundColor: th ? (ctx) => toRgba(colorAt(th, ctxY(ctx), s.color), this, opacity) : toRgba(color, this, opacity),
+        pointBorderColor: th ? (ctx) => toRgba(colorAt(th, ctxY(ctx), s.color), this) : color,
+        datalabels: this._datalabels(s),
+      };
+    }
     if (s.type === 'column') {
       return {
         ...base,
@@ -1413,7 +1429,7 @@ class ChartjsGraphCard extends HTMLElement {
         const g = this._series[s.index];
         const shift = s._offset - s._timeDelta;
         let data = g.points.map(([t, v]) => [t - shift, v]);
-        if (s.type !== 'column' && s.extend_to && data.length) {
+        if (s.type !== 'column' && s.type !== 'scatter' && s.extend_to && data.length) {
           const last = data[data.length - 1];
           if (s.extend_to === 'end' && last[0] < end.getTime()) data.push([end.getTime(), last[1]]);
           else if (s.extend_to === 'now' && last[0] < now) data.push([now, last[1]]);

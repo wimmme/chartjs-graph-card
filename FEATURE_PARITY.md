@@ -3,7 +3,7 @@
 Matrix of `apexcharts-card` configuration keys and their status in `chartjs-card`.
 A feature is ✅ only when implemented **and** verified (local render harness or ha-test).
 
-Legend: ✅ done · 🟡 partial · ⬜ not yet · ➖ n/a (apex/ApexCharts-specific, no 1:1 need)
+Legend: ✅ done · 🟡 partial · ⏸️ deferred (low priority) · ⬜ not yet · ➖ n/a (apex/ApexCharts-specific, no 1:1 need)
 
 ## Core / data
 
@@ -23,8 +23,8 @@ Legend: ✅ done · 🟡 partial · ⬜ not yet · ➖ n/a (apex/ApexCharts-spec
 | `update_interval` / `update_delay` | ✅ | |
 | `all_series_config` | ✅ | |
 | `config_templates` | 🟡 | implemented (`chartjs_card_templates` or `apexcharts_card_templates` in Lovelace config); verify on ha-test |
-| `cache` | ⬜ | history not persisted across reloads yet |
-| server timezone | ⬜ | uses browser tz |
+| `cache` | ⏸️ | deferred (low priority): incremental fetch already makes refreshes cheap; no cross-reload persistence |
+| server timezone | ⏸️ | deferred (low priority): uses browser tz (fine when it matches the HA server tz) |
 
 ## Chart types
 
@@ -33,7 +33,7 @@ Legend: ✅ done · 🟡 partial · ⬜ not yet · ➖ n/a (apex/ApexCharts-spec
 | `line` | ✅ | |
 | `area` | ✅ | |
 | `column` | ✅ | |
-| `scatter` | ⬜ | |
+| `scatter` | ✅ | points only (no line); per-point `color_threshold` |
 | `pie` / `donut` | ✅ | one slice per series (value = last state); value/`percent` datalabels |
 | `radialBar` | ✅ | concentric rings; value as % of y-axis min/max |
 

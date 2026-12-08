@@ -89,4 +89,11 @@ add({type:'custom:chartjs-card',graph_span:'36h',span:{start:'hour',offset:'-3h'
  header:{show:true,title:'brush'},yaxis:[{decimals:2}],
  series:[{entity:'sensor.entso',name:'Prijs',type:'area',color:'#1abc9c',float_precision:3,show:{in_chart:true,in_brush:true},
    data_generator:'return entity.attributes.prices.map(e=>[new Date(e.time), e.price]);'}]});
+
+// 12) scatter (points only) with color_threshold per point
+add({type:'custom:chartjs-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},now:{show:true},
+ header:{show:true,title:'scatter'},yaxis:[{decimals:2}],
+ series:[{entity:'sensor.entso',name:'Prijs',type:'scatter',stroke_width:3,float_precision:3,
+   color_threshold:[{value:0.10,color:'#2ecc71'},{value:0.28,color:'#f39c12'},{value:0.36,color:'#e74c3c'}],
+   data_generator:'return entity.attributes.prices.filter((_,i)=>i%3===0).map(e=>[new Date(e.time), e.price]);'}]});
 </script></body></html>

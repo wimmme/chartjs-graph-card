@@ -6,6 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-08
+
+Feature-parity batch 4 vs apexcharts-card (scatter) + housekeeping.
+
+### Added
+- `chart_type`/series `type: scatter`: points only (no connecting line), with per-point `color_threshold`.
+
+### Notes
+- `cache` and server-timezone handling are deferred (low priority) — see FEATURE_PARITY.md.
+
 ## [0.6.0] - 2026-12-08
 
 Feature-parity batch 3 vs apexcharts-card (brush).
