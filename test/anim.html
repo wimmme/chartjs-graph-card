@@ -1,0 +1,29 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>
+body{background:#0f0f0f;color:#e6e6e6;font-family:Roboto,Arial,sans-serif;margin:0;padding:24px;
+--primary-text-color:#e6e6e6;--secondary-text-color:#9b9b9b;--primary-color:#03a9f4;--accent-color:#ff9800;--divider-color:rgba(230,230,230,.14);--card-background-color:#1c1c1c}
+#host{max-width:720px;margin:0 auto}
+ha-card{display:block;background:#1c1c1c;border-radius:14px;box-shadow:0 2px 10px rgba(0,0,0,.45)}
+</style>
+<script type="module" src="../dist/chartjs-graph-card.js"></script></head><body>
+<div id="host"></div>
+<script type="module">
+await customElements.whenDefined('chartjs-graph-card');
+const params=new URLSearchParams(location.search);
+const N=192, reveal=Math.max(0,Math.min(N, parseInt(params.get('n')||N,10)));
+window.__REVEAL__=reveal;
+const now=Date.now(), q=15*60e3, base=Math.floor(now/q)*q - 13*3600e3;
+const prices=[]; for(let i=0;i<N;i++){const t=base+i*q; prices.push({time:new Date(t).toISOString(), price:0.2+0.18*Math.sin(i/12)});}
+const hass={language:'nl',locale:{language:'nl',number_format:'language',time_format:'24'},
+ states:{'sensor.entso':{entity_id:'sensor.entso',state:'0.25',attributes:{prices,unit_of_measurement:'€/kWh',friendly_name:'ENTSO'}}},
+ callWS:async()=>({})};
+const el=document.createElement('chartjs-graph-card');
+el.setConfig({type:'custom:chartjs-graph-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},now:{show:true,label:'Now'},
+ header:{show:true,title:'Electricity price (ENTSO)'},yaxis:[{decimals:2,min:0,max:0.6}],
+ chartjs_options:{animation:false},
+ series:[{entity:'sensor.entso',name:'Buy',type:'column',stroke_width:2,opacity:0.35,color:'#03b2cb',float_precision:3,
+   data_generator:'return entity.attributes.prices.slice(0,window.__REVEAL__).map(e=>[new Date(e.time), e.price*1.019+0.15]);'},
+  {entity:'sensor.entso',name:'Sell',type:'area',gradient:true,stroke_width:3,color:'#ff9800',float_precision:3,
+   data_generator:'return entity.attributes.prices.slice(0,window.__REVEAL__).map(e=>[new Date(e.time), Math.max(0,e.price-0.013)]);'}]});
+document.getElementById('host').appendChild(el);el.hass=hass;
+</script></body></html>

@@ -1,0 +1,64 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style id="theme">
+body{background:__BG__;color:__TXT__;font-family:Roboto,Arial,sans-serif;margin:0;padding:24px;
+--primary-text-color:__TXT__;--secondary-text-color:__TXT2__;--primary-color:#03a9f4;--accent-color:#ff9800;--divider-color:__DIV__;--card-background-color:__CARD__}
+#host{display:grid;grid-template-columns:1fr 1fr;gap:20px;max-width:980px;margin:0 auto}
+ha-card{display:block;background:__CARD__;border-radius:14px;box-shadow:__SHADOW__}
+h1{font-weight:400;font-size:22px;text-align:center;margin:0 0 20px;opacity:.85}
+</style>
+<script type="module" src="../dist/chartjs-graph-card.js"></script></head><body>
+<h1>chartjs-graph-card — a Chart.js drop-in successor to apexcharts-card</h1>
+<div id="host"></div>
+<script type="module">
+await customElements.whenDefined('chartjs-graph-card');
+const now=Date.now(), q=15*60e3, base=Math.floor(now/q)*q - 13*3600e3;
+const prices=[]; for(let i=0;i<48*4;i++){const t=base+i*q; prices.push({time:new Date(t).toISOString(), price:0.2+0.18*Math.sin(i/12)});}
+const hass={language:'nl',locale:{language:'nl',number_format:'language',time_format:'24'},
+ states:{'sensor.entso':{entity_id:'sensor.entso',state:'0.25',attributes:{prices,unit_of_measurement:'€/kWh',friendly_name:'ENTSO'}},
+  'sensor.pv':{entity_id:'sensor.pv',state:'1200',attributes:{unit_of_measurement:'W',friendly_name:'PV'}},
+  'sensor.grid':{entity_id:'sensor.grid',state:'800',attributes:{unit_of_measurement:'W',friendly_name:'Net'}},
+  'sensor.temp':{entity_id:'sensor.temp',state:'19.5',attributes:{unit_of_measurement:'°C',friendly_name:'Temperatuur'}}},
+ callWS:async()=>({})};
+function add(cfg){const el=document.createElement('chartjs-graph-card');el.setConfig(cfg);document.getElementById('host').appendChild(el);el.hass=hass;}
+
+// Hero: ENTSO buy/sell (data_generator, now-marker, colored header states)
+add({type:'custom:chartjs-graph-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},now:{show:true,label:'Now'},
+ header:{show:true,show_states:true,colorize_states:true,title:'Electricity price (ENTSO)'},yaxis:[{decimals:2}],
+ series:[{entity:'sensor.entso',name:'Buy',type:'column',stroke_width:2,opacity:0.35,color:'#03b2cb',float_precision:3,show:{in_header:'before_now',legend_value:false},
+   data_generator:'return entity.attributes.prices.map(e=>[new Date(e.time), e.price*1.019+0.15]);'},
+  {entity:'sensor.entso',name:'Sell',type:'line',stroke_width:2,color:'#ff9800',float_precision:3,show:{in_header:'before_now',legend_value:false},
+   data_generator:'return entity.attributes.prices.map(e=>[new Date(e.time), e.price-0.013]);'}]});
+
+// color_threshold column
+add({type:'custom:chartjs-graph-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},now:{show:true},
+ header:{show:true,title:'Threshold colouring'},yaxis:[{decimals:2}],
+ series:[{entity:'sensor.entso',name:'Price',type:'column',stroke_width:1,float_precision:3,
+   color_threshold:[{value:0.10,color:'#2ecc71'},{value:0.28,color:'#f39c12'},{value:0.36,color:'#e74c3c'}],
+   data_generator:'return entity.attributes.prices.map(e=>[new Date(e.time), e.price]);'}]});
+
+// gradient area fill
+add({type:'custom:chartjs-graph-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},now:{show:true},
+ header:{show:true,title:'Gradient area fill'},yaxis:[{decimals:2}],
+ series:[{entity:'sensor.entso',name:'Price',type:'area',gradient:true,stroke_width:3,color:'#3498db',float_precision:3,
+   data_generator:'return entity.attributes.prices.map(e=>[new Date(e.time), e.price]);'}]});
+
+// annotations: zone + threshold line + vertical marker
+add({type:'custom:chartjs-graph-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},
+ header:{show:true,title:'Annotations (zone + line)'},yaxis:[{decimals:2,min:0,max:0.5}],
+ annotations:[{y_min:0.10,y_max:0.28,color:'#2ecc71',opacity:0.12},{y:0.36,color:'#e74c3c',label:'High',dash:true}],
+ series:[{entity:'sensor.entso',name:'Price',type:'line',stroke_width:3,color:'#9b59b6',float_precision:3,
+   data_generator:'return entity.attributes.prices.map(e=>[new Date(e.time), e.price]);'}]});
+
+// radar
+add({type:'custom:chartjs-graph-card',chart_type:'radar',header:{show:true,title:'Radar'},yaxis:[{decimals:0}],
+ series:[{entity:'sensor.pv',name:'PV',color:'#2ecc71',float_precision:0,data_generator:'return [[Date.now(),70]];'},
+  {entity:'sensor.grid',name:'Grid',color:'#e67e22',float_precision:0,data_generator:'return [[Date.now(),45]];'},
+  {entity:'sensor.entso',name:'Battery',color:'#3498db',float_precision:0,data_generator:'return [[Date.now(),85]];'},
+  {entity:'sensor.temp',name:'Temp',color:'#9b59b6',float_precision:0,data_generator:'return [[Date.now(),60]];'}]});
+
+// polarArea
+add({type:'custom:chartjs-graph-card',chart_type:'polarArea',header:{show:true,title:'Polar area'},yaxis:[{decimals:0}],
+ series:[{entity:'sensor.pv',name:'PV',color:'#2ecc71',float_precision:0,data_generator:'return [[Date.now(),70]];'},
+  {entity:'sensor.grid',name:'Grid',color:'#e67e22',float_precision:0,data_generator:'return [[Date.now(),45]];'},
+  {entity:'sensor.entso',name:'Battery',color:'#3498db',float_precision:0,data_generator:'return [[Date.now(),85]];'}]});
+</script></body></html>

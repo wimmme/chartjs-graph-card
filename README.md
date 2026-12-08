@@ -18,6 +18,19 @@ Everything else about your existing `apexcharts-card` configuration keeps workin
 [`FEATURE_PARITY.md`](FEATURE_PARITY.md) for the full key-by-key status and the few
 cosmetic exceptions.
 
+![chartjs-graph-card examples (dark)](docs/screenshot-dark.png)
+
+<details>
+<summary>Light theme</summary>
+
+![chartjs-graph-card examples (light)](docs/screenshot-light.png)
+
+</details>
+
+Charts build in on load:
+
+![build-up animation](docs/demo.gif)
+
 ## Why
 
 `apexcharts-card` was archived by its author. If you are comfortable with AI tooling you
