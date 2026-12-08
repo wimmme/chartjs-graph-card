@@ -77,15 +77,27 @@ copied `apexcharts-card` config renders identically until you add them.
 - **`chart_type: radar` / `polarArea`** — two more Chart.js chart types.
   ([Chart.js docs](https://www.chartjs.org/docs/latest/charts/area.html))
 
-## Installation (manual)
+## Installation
 
-1. Copy `dist/chartjs-graph-card.js` to `config/www/chartjs-graph-card/chartjs-graph-card.js`.
-2. Add a dashboard resource (Settings → Dashboards → ⋮ → Resources):
+### Marketplace / HACS (recommended)
+
+[![Open this repository in your Home Assistant Marketplace / HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=wimmme&repository=chartjs-graph-card&category=plugin)
+
+Click the button above to open it directly in your instance, or:
+
+1. Open **Settings → Marketplace** (HA 2026.11+) or **HACS** (2026.10 and older).
+2. Until this card is in the default catalog, add it as a **custom repository**:
+   `wimmme/chartjs-graph-card`, category **Dashboard / Plugin**. (The button above does this for you.)
+3. Install it, then add a card with `type: custom:chartjs-graph-card`.
+
+### Manual
+
+1. Download `chartjs-graph-card.js` from the [latest release](https://github.com/wimmme/chartjs-graph-card/releases/latest).
+2. Copy it to `config/www/chartjs-graph-card/chartjs-graph-card.js`.
+3. Add a dashboard resource (Settings → Dashboards → ⋮ → Resources):
    - URL: `/local/chartjs-graph-card/chartjs-graph-card.js`
    - Type: JavaScript Module
-3. Add a card with `type: custom:chartjs-graph-card`.
-
-(HACS / Marketplace distribution is planned for a later release.)
+4. Add a card with `type: custom:chartjs-graph-card`.
 
 ## Example
 
