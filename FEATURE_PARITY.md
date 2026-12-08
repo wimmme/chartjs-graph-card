@@ -24,7 +24,7 @@ Legend: ✅ done · 🟡 partial · ⏸️ deferred (low priority) · ⬜ not ye
 | `all_series_config` | ✅ | |
 | `config_templates` | 🟡 | implemented (`chartjs_card_templates` or `apexcharts_card_templates` in Lovelace config); verify on ha-test |
 | `cache` | ⏸️ | deferred (low priority): incremental fetch already makes refreshes cheap; no cross-reload persistence |
-| server timezone | ⏸️ | deferred (low priority): uses browser tz (fine when it matches the HA server tz) |
+| server timezone | ✅ | honours HA profile "server time" (`hass.locale.time_zone==='server'`): shifts axis/tooltip/now/extremas/data to the server's wall-clock via Intl (no moment-timezone dep) |
 
 ## Chart types
 

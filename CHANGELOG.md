@@ -6,6 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-08
+
+### Added
+- Server-timezone support: when the user's HA profile uses "server time"
+  (`hass.locale.time_zone === 'server'`), all times (axis ticks, tooltips, the now-line,
+  extremas labels, data points and `span` boundaries) are rendered in the HA server's
+  wall-clock timezone instead of the browser's. Computed via `Intl` — no `moment-timezone`
+  dependency. No effect when the browser and server share a timezone (the common case).
+
 ## [0.7.0] - 2026-12-08
 
 Feature-parity batch 4 vs apexcharts-card (scatter) + housekeeping.

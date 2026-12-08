@@ -26,7 +26,7 @@ Chart.register(zoomPlugin, LineController, BarController, DoughnutController, Pi
 Chart.register(DataLabels);
 Chart.defaults.plugins.datalabels = { ...(Chart.defaults.plugins.datalabels || {}), display: false };
 
-const VERSION = '0.7.0';
+const VERSION = '0.8.0';
 const CARD = 'chartjs-card';
 
 const DEFAULT_COLORS = [
@@ -233,6 +233,33 @@ function use12h(hass, config) {
     return new Intl.DateTimeFormat(lang, { hour: 'numeric' }).resolvedOptions().hour12 === true;
   } catch (e) {
     return false;
+  }
+}
+
+// The HA server timezone's UTC offset (ms) at a given instant, via Intl (no moment-timezone dep).
+function tzOffsetMs(tz, when) {
+  const dtf = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz, hourCycle: 'h23',
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  });
+  const m = {};
+  for (const p of dtf.formatToParts(new Date(when))) m[p.type] = p.value;
+  const asUTC = Date.UTC(+m.year, +m.month - 1, +m.day, +m.hour, +m.minute, +m.second);
+  return asUTC - Math.floor(when / 1000) * 1000;
+}
+// Amount (ms) to ADD to real timestamps so browser-local formatting renders the HA server's
+// wall-clock time. Only non-zero when the user's HA profile uses "server" time. Mirrors
+// apexcharts-card's serverTimeOffset (there subtracted; here the sign is folded to an add).
+function serverTzShift(hass) {
+  if (hass?.locale?.time_zone !== 'server') return 0;
+  const tz = hass?.config?.time_zone;
+  if (!tz) return 0;
+  const now = Date.now();
+  try {
+    const browserOff = -new Date(now).getTimezoneOffset() * 60000;
+    return tzOffsetMs(tz, now) - browserOff;
+  } catch (e) {
+    return 0;
   }
 }
 
@@ -653,6 +680,7 @@ class ChartjsGraphCard extends HTMLElement {
     this._brushSpan = c.brush?.selection_span ? duration(c.brush.selection_span, 'brush.selection_span') : 0;
     this._brushSel = null;
     this._brushAtEnd = true;
+    this._tzShift = 0;
     this._config = c;
     this._series = c.series.map((s, i) => (s.entity ? new Series(i, s) : undefined));
     this._entities = [];
@@ -831,13 +859,16 @@ class ChartjsGraphCard extends HTMLElement {
 
   _spanDates() {
     const c = this._config;
+    // Shift "now" into the server-tz frame so moment's browser-local startOf/endOf lands on the
+    // server's wall-clock boundary, then unshift back to a real (UTC) timestamp. S=0 → unchanged.
+    const S = this._tzShift || 0;
     let end = new Date();
     let start = new Date(end.getTime() - this._graphSpan + 1);
     if (c.span?.start) {
-      start = moment().startOf(c.span.start).toDate();
+      start = new Date(moment(Date.now() + S).startOf(c.span.start).toDate().getTime() - S);
       end = new Date(start.getTime() + this._graphSpan);
     } else if (c.span?.end) {
-      end = new Date(moment().endOf(c.span.end).toDate().getTime() + 1);
+      end = new Date(moment(Date.now() + S).endOf(c.span.end).toDate().getTime() + 1 - S);
       start = new Date(end.getTime() - this._graphSpan + 1);
     }
     if (this._offset) {
@@ -1411,6 +1442,8 @@ class ChartjsGraphCard extends HTMLElement {
     const force = !!this._forceNext;
     this._forceNext = false;
     const c = this._config;
+    this._tzShift = serverTzShift(this._hass);
+    const S = this._tzShift;
     const { start, end } = this._spanDates();
     const now = Date.now();
     try {
@@ -1427,12 +1460,12 @@ class ChartjsGraphCard extends HTMLElement {
       const inChart = c.series.filter((s) => s.show.in_chart);
       inChart.forEach((s, di) => {
         const g = this._series[s.index];
-        const shift = s._offset - s._timeDelta;
+        const shift = s._offset - s._timeDelta - S;
         let data = g.points.map(([t, v]) => [t - shift, v]);
         if (s.type !== 'column' && s.type !== 'scatter' && s.extend_to && data.length) {
           const last = data[data.length - 1];
-          if (s.extend_to === 'end' && last[0] < end.getTime()) data.push([end.getTime(), last[1]]);
-          else if (s.extend_to === 'now' && last[0] < now) data.push([now, last[1]]);
+          if (s.extend_to === 'end' && last[0] < end.getTime() + S) data.push([end.getTime() + S, last[1]]);
+          else if (s.extend_to === 'now' && last[0] < now + S) data.push([now + S, last[1]]);
         }
         if (s.invert) data = data.map(([t, v]) => [t, v === null ? null : -v]);
         const ds = this._chart.data.datasets[di];
@@ -1448,18 +1481,19 @@ class ChartjsGraphCard extends HTMLElement {
           else this._headerState[i] = g.lastState;
         }
       });
-      // x range
+      // x range (display space: real timestamps + server-tz shift S)
       let endX = end.getTime();
       const onlyGrouped = inChart.length > 0 && inChart.every((s) => s.group_by.func !== 'raw');
       if (onlyGrouped) endX -= Math.min(...inChart.map((s) => duration(s.group_by.duration, 'group_by.duration')));
+      endX += S;
       if (this._hasBrush && this._brushChart) {
-        const bStart = start.getTime();
+        const bStart = start.getTime() + S;
         this._brushBounds = { start: bStart, end: endX };
         const inBrush = c.series.filter((s) => s.show.in_brush);
         inBrush.forEach((s, di) => {
           const g = this._series[s.index];
           if (!g) return;
-          const shift = s._offset - s._timeDelta;
+          const shift = s._offset - s._timeDelta - S;
           let data = g.points.map(([t, v]) => [t - shift, v]);
           if (s.invert) data = data.map(([t, v]) => [t, v === null ? null : -v]);
           const ds = this._brushChart.data.datasets[di];
@@ -1479,7 +1513,7 @@ class ChartjsGraphCard extends HTMLElement {
         this._brushChart.options.plugins.cgcBrushSel.max = this._brushSel.max;
         this._brushChart.update('none');
       } else if (!this._zoomed) {
-        this._chart.options.scales.x.min = start.getTime();
+        this._chart.options.scales.x.min = start.getTime() + S;
         this._chart.options.scales.x.max = endX;
       }
       // y ranges
@@ -1516,7 +1550,7 @@ class ChartjsGraphCard extends HTMLElement {
           const g = this._series[s.index];
           if (!g) return;
           const off = s._offset;
-          const shift = s._offset - s._timeDelta;
+          const shift = s._offset - s._timeDelta - S;
           const mm = g.minMaxWithTimestamp(start.getTime() + off, end.getTime() + off);
           const yIdx = s.yaxis_id ? this._yaxis.findIndex((y) => y.id === s.yaxis_id) : 0;
           const yKey = this._yaxis[Math.max(yIdx, 0)].key;
@@ -1527,13 +1561,14 @@ class ChartjsGraphCard extends HTMLElement {
             x: pt[0] - shift,
             y: s.invert ? -pt[1] : pt[1],
             yKey, color: col, textColor: tcol, isMax,
-            text: formatNumber(s.invert ? -pt[1] : pt[1], this._hass, s.float_precision) + (withTime ? ` · ${fmtTime(pt[0])}` : ''),
+            text: formatNumber(s.invert ? -pt[1] : pt[1], this._hass, s.float_precision) + (withTime ? ` · ${fmtTime(pt[0] + S)}` : ''),
           });
           if (['min', 'min+time', true, 'time'].includes(ex) && mm.min[1] !== null) exPts.push(mk(mm.min, false));
           if (['max', 'max+time', true, 'time'].includes(ex) && mm.max[1] !== null) exPts.push(mk(mm.max, true));
         });
       }
       this._chart.options.plugins.cgcExtremas.points = exPts;
+      if (this._chart.options.plugins.cgcNow) this._chart.options.plugins.cgcNow.shift = S;
       this._chart.update('none');
       this._renderStates();
       }
