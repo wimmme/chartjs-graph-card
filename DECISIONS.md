@@ -40,7 +40,20 @@ approved building it; the period-switcher UI was declined as scope-creep.
 ## Config-compatibility (2026-12-08)
 
 Audited every `apexcharts-card` config key against `chartjs-card` (see `FEATURE_PARITY.md`):
-no `setConfig` crash on any valid apex config; the only non-matching keys are cosmetic
-(`show.loading` / `show.last_updated` / `show.version`, top-level `locale`). A user can copy
-an existing apexcharts-card config and only change `type: custom:apexcharts-card` →
-`type: custom:chartjs-card`.
+no `setConfig` crash on any valid apex config. A user can copy an existing apexcharts-card
+config and only change `type: custom:apexcharts-card` → `type: custom:chartjs-card`.
+
+### D-5: close the last cosmetic gaps (v0.11.0)
+The audit left four keys unmatched (cosmetic only): `show.loading` / `show.last_updated` /
+`show.version` and top-level `locale`, plus `cache` (deferred as low-value). User asked to build
+them anyway for true 1:1 parity ("ikzelf zou er niet over vallen, anderen wss wel"). All five now
+implemented:
+- `cache` mirrors apex's model (persist state history, prime + delta-fetch on reload; statistics /
+  `data_generator` excluded) by reusing the existing incremental `canAppend` path — `force` now
+  only bypasses the refetch throttle instead of forcing a full refetch (a full refetch is still
+  triggered by resetting `lastFetch = 0`, as the theme-change path does). Best-effort, default on.
+- cosmetic keys are card chrome drawn in `_renderShell` (spinner / last_updated / version); the
+  spinner toggles its `.on` class around each fetch.
+- `locale` routes through a new `getLang(hass, config)` helper (`config.locale || hass language`).
+  It overrides the date-label language only; number formatting still follows HA `number_format`,
+  exactly as apexcharts-card does.

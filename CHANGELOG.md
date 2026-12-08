@@ -6,6 +6,27 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-08
+
+Full 1:1 config parity — the last cosmetic apexcharts-card keys and the history cache.
+
+### Added
+- `cache` (default on, as in apexcharts-card): a series' fetched state history is persisted to
+  the browser's `localStorage`, so after a page reload the card primes from cache and only
+  fetches the delta since the last point instead of the whole span. Best-effort — any storage
+  error (unavailable, quota) is swallowed and the card keeps working from memory. Matches
+  apexcharts-card scope: statistics and `data_generator` series are never cached. Set
+  `cache: false` to disable.
+- `show.loading`: a loading spinner (top-right) while a fetch is in flight.
+- `show.last_updated`: a "last updated at …" timestamp (bottom-right).
+- `show.version`: the card version (bottom-left).
+- Top-level `locale`: overrides the language of the date labels, tooltip date, extremas times
+  and `last_updated` (number formatting still follows the HA `number_format`, as in apexcharts-card).
+
+### Notes
+- These were the only apexcharts-card keys not yet matched; a copied apex config is now a true
+  1:1 drop-in. See FEATURE_PARITY.md.
+
 ## [0.10.0] - 2026-12-08
 
 Fase C — adopt the one genuinely new feature from statistics-graph-card.

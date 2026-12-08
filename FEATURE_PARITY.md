@@ -23,7 +23,7 @@ Legend: ✅ done · 🟡 partial · ⏸️ deferred (low priority) · ⬜ not ye
 | `update_interval` / `update_delay` | ✅ | |
 | `all_series_config` | ✅ | |
 | `config_templates` | 🟡 | implemented (`chartjs_card_templates` or `apexcharts_card_templates` in Lovelace config); verify on ha-test |
-| `cache` | ⏸️ | deferred (low priority): incremental fetch already makes refreshes cheap; no cross-reload persistence |
+| `cache` | ✅ | default on (apex parity); state history persisted to `localStorage`, primes on reload + delta-fetches. Statistics / `data_generator` never cached (apex scope). Best-effort; `cache: false` disables |
 | server timezone | ✅ | honours HA profile "server time" (`hass.locale.time_zone==='server'`): shifts axis/tooltip/now/extremas/data to the server's wall-clock via Intl (no moment-timezone dep) |
 
 ## Chart types
@@ -68,8 +68,10 @@ Legend: ✅ done · 🟡 partial · ⏸️ deferred (low priority) · ⬜ not ye
 | `series[].show.as_duration` | ✅ | header value pretty-printed as a duration |
 | `series[].header_actions` / `header.title_actions` | ✅ | tap/hold/double_tap → more-info/navigate/url/toggle/call-service/fire-dom-event; `header.disable_actions` honoured |
 | `experimental.hidden_by_default` | ✅ | global default for `series[].show.hidden_by_default` |
-| `show.loading` / `show.last_updated` / `show.version` | ⏸️ | card chrome, cosmetic — not rendered |
-| top-level `locale` | ➖ | date labels use the HA language instead |
+| `show.loading` | ✅ | loading spinner (top-right) while a fetch is in flight |
+| `show.last_updated` | ✅ | "last updated at …" timestamp (bottom-right) |
+| `show.version` | ✅ | card version (bottom-left) |
+| top-level `locale` | ✅ | overrides the date-label / tooltip / extremas / last_updated language (number format still follows HA `number_format`, as in apex) |
 
 ## Interaction / extras
 

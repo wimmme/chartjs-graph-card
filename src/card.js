@@ -26,7 +26,7 @@ Chart.register(zoomPlugin, LineController, BarController, DoughnutController, Pi
 Chart.register(DataLabels);
 Chart.defaults.plugins.datalabels = { ...(Chart.defaults.plugins.datalabels || {}), display: false };
 
-const VERSION = '0.10.0';
+const VERSION = '0.11.0';
 const CARD = 'chartjs-card';
 
 const DEFAULT_COLORS = [
@@ -243,12 +243,17 @@ function prettyDuration(value, unit) {
   for (let i = first; i <= last && parts.length < 3; i += 1) parts.push(comps[i][0] + comps[i][1]);
   return sign + parts.join(' ');
 }
+// Language for Intl date formatting: the config `locale` wins (apexcharts-card parity,
+// getLang = config.locale || hass.language), then the HA profile language, then the browser.
+function getLang(hass, config) {
+  return config?.locale || hass?.locale?.language || hass?.language || navigator.language;
+}
 function use12h(hass, config) {
   if (config.hours_12 !== undefined) return config.hours_12;
   const tf = hass?.locale?.time_format;
   if (tf === '12') return true;
   if (tf === '24') return false;
-  const lang = hass?.locale?.language || hass?.language || navigator.language;
+  const lang = getLang(hass, config);
   try {
     return new Intl.DateTimeFormat(lang, { hour: 'numeric' }).resolvedOptions().hour12 === true;
   } catch (e) {
@@ -283,9 +288,37 @@ function serverTzShift(hass) {
   }
 }
 
+// ---------- history cache (apexcharts-card `cache`, default on; statistics never cached) ----------
+// Persist a series' fetched raw history so that after a page reload the card primes from storage
+// and only fetches the delta since `lastEnd`, instead of the whole span. Best-effort: any storage
+// error (unavailable, quota) is swallowed and the card keeps working from memory.
+const CACHE_PREFIX = 'chartjs-card.cache.v1';
+function hashStr(s) {
+  let h = 0;
+  for (let i = 0; i < s.length; i += 1) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+function cacheRead(key) {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
+}
+function cacheWrite(key, value) {
+  try {
+    const s = JSON.stringify(value);
+    if (s.length > 500000) return; // ~500 KB/series cap — keep it in memory, don't blow the quota
+    window.localStorage.setItem(key, s);
+  } catch (e) {
+    // storage full / disabled → best-effort, skip silently
+  }
+}
+
 // ---------- one series: data loading + aggregation (mirrors apexcharts-card GraphEntry) ----------
 class Series {
-  constructor(index, cfg) {
+  constructor(index, cfg, cacheOn) {
     this.index = index;
     this.cfg = cfg;
     this.raw = []; // [ts, value][] raw history / statistics / generated
@@ -294,6 +327,20 @@ class Series {
     this.lastFetch = 0;
     this.lastEnd = 0;
     this.groupMs = duration(cfg.group_by.duration, `series[${index}].group_by.duration`);
+    // Caching applies to plain state history only (apexcharts-card disables it for statistics
+    // and there is nothing to persist for a data_generator). The key folds in every attribute
+    // that changes how a raw point is produced, so distinct processing never shares a cache.
+    this._cacheKey = null;
+    if (cacheOn && cfg.entity && !cfg.statistics && !cfg.data_generator) {
+      const sig = [cfg.entity, cfg.attribute || '', cfg.fill_raw, cfg.transform ? `T${hashStr(cfg.transform)}` : ''].join('|');
+      this._cacheKey = `${CACHE_PREFIX}:${sig}`;
+      const cached = cacheRead(this._cacheKey);
+      if (cached && Array.isArray(cached.raw) && cached.raw.length) {
+        this.raw = cached.raw;
+        this.lastEnd = cached.lastEnd || 0;
+        this.lastFetch = cached.lastFetch || 0;
+      }
+    }
   }
 
   get lastState() {
@@ -408,10 +455,12 @@ class Series {
         this.lastEnd = end.getTime();
       }
     } else {
-      // Incremental state history: only fetch what is new since the last fetch.
+      // Incremental state history: only fetch what is new since the last fetch. `raw`/`lastEnd`
+      // may have been primed from the browser cache, so a reload appends the delta too. `force`
+      // only bypasses the refetch throttle here — a full refetch is forced via lastFetch = 0.
       const keepFrom = startHistory - 1;
-      const canAppend = this.raw.length && this.lastFetch && this.lastEnd >= keepFrom && !force;
-      if (canAppend && Date.now() - this.lastFetch < MIN_HISTORY_REFETCH_MS) {
+      const canAppend = this.raw.length && this.lastFetch && this.lastEnd >= keepFrom;
+      if (canAppend && !force && Date.now() - this.lastFetch < MIN_HISTORY_REFETCH_MS) {
         // throttled
       } else {
         const from = canAppend ? this.lastEnd : keepFrom;
@@ -445,6 +494,7 @@ class Series {
         } else this.raw = pts;
         this.lastFetch = Date.now();
         this.lastEnd = end.getTime();
+        if (this._cacheKey) cacheWrite(this._cacheKey, { raw: this.raw, lastEnd: this.lastEnd, lastFetch: this.lastFetch });
       }
     }
 
@@ -746,8 +796,9 @@ class ChartjsGraphCard extends HTMLElement {
     this._brushSel = null;
     this._brushAtEnd = true;
     this._tzShift = 0;
+    this._cache = c.cache !== false; // apexcharts-card default: cache on
     this._config = c;
-    this._series = c.series.map((s, i) => (s.entity ? new Series(i, s) : undefined));
+    this._series = c.series.map((s, i) => (s.entity ? new Series(i, s, this._cache) : undefined));
     this._entities = [];
     this._headerState = [];
     this._destroyChart();
@@ -819,6 +870,7 @@ class ChartjsGraphCard extends HTMLElement {
   _renderShell() {
     const c = this._config;
     const h = c.header || {};
+    const sh = c.show || {};
     const showHeader = h.show && (h.show_states || !h.standard_format);
     this.shadowRoot.innerHTML = `
       <style>
@@ -840,13 +892,26 @@ class ChartjsGraphCard extends HTMLElement {
         #reset { display: none; position: absolute; top: 4px; right: 12px; z-index: 2; border: 1px solid var(--divider-color); border-radius: 12px;
           background: var(--card-background-color); color: var(--primary-text-color); font-size: 14px; line-height: 20px; padding: 0 8px; cursor: pointer; }
         .warning { padding: 16px; color: var(--warning-color, #ffa600); }
+        #spinner-wrapper { position: absolute; top: 5px; right: 5px; height: 20px; width: 20px; opacity: 0.5; z-index: 3; pointer-events: none; }
+        .lds-ring { display: none; position: relative; width: 20px; height: 20px; }
+        .lds-ring.on { display: inline-block; }
+        .lds-ring div { box-sizing: border-box; display: block; position: absolute; width: 16px; height: 16px; margin: 2px; border: 2px solid var(--primary-text-color); border-radius: 50%; animation: lds-ring 1.2s cubic-bezier(0.5, 0, 0.5, 1) infinite; border-color: var(--primary-text-color) transparent transparent transparent; }
+        .lds-ring div:nth-child(1) { animation-delay: -0.45s; }
+        .lds-ring div:nth-child(2) { animation-delay: -0.3s; }
+        .lds-ring div:nth-child(3) { animation-delay: -0.15s; }
+        @keyframes lds-ring { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        #last_updated { font-size: 0.63em; font-weight: 300; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; position: absolute; bottom: 0; right: 4px; opacity: 0.5; }
+        #version_info { font-size: 0.63em; font-weight: 300; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; position: absolute; bottom: 0; left: 4px; opacity: 0.5; }
       </style>
       <ha-card ${h.standard_format && h.title ? `header="${h.title.replace(/"/g, '&quot;')}"` : ''}>
+        ${sh.loading ? '<div id="spinner-wrapper"><div id="spinner" class="lds-ring"><div></div><div></div><div></div><div></div></div></div>' : ''}
         <div class="wrapper">
           ${showHeader ? `<div id="header" class="${h.floating ? 'floating' : ''}">${!h.standard_format && h.title ? `<div id="title"></div>` : ''}${h.show_states ? '<div id="states"></div>' : ''}</div>` : '<div></div>'}
           <div id="graph"><canvas></canvas><button id="reset" title="Zoom reset">⤺</button></div>
           ${this._hasBrush ? '<div id="brush"><canvas></canvas></div>' : ''}
         </div>
+        ${sh.last_updated ? '<div id="last_updated"></div>' : ''}
+        ${sh.version ? `<div id="version_info">${CARD} v${VERSION}</div>` : ''}
       </ha-card>`;
     this.shadowRoot.getElementById('reset')?.addEventListener('click', () => this._resetZoom());
     this.shadowRoot.querySelector('canvas')?.addEventListener('dblclick', () => this._resetZoom());
@@ -863,6 +928,28 @@ class ChartjsGraphCard extends HTMLElement {
     this.shadowRoot.innerHTML = `<ha-card><div class="warning" style="padding:16px;color:var(--warning-color,#ffa600)"></div></ha-card>`;
     this.shadowRoot.querySelector('.warning').textContent = `Entity not available: ${missing.join(', ')}`;
     this._warned = true;
+  }
+
+  // Loading spinner (top-level show.loading): a thin ring shown while a fetch is in flight.
+  _setLoading(on) {
+    if (!this._config?.show?.loading) return;
+    this.shadowRoot.getElementById('spinner')?.classList.toggle('on', !!on);
+  }
+
+  // "Last updated at …" stamp (top-level show.last_updated), bottom-right, like apexcharts-card.
+  _setLastUpdated() {
+    if (!this._config?.show?.last_updated) return;
+    const el = this.shadowRoot.getElementById('last_updated');
+    if (!el) return;
+    const lang = getLang(this._hass, this._config);
+    const h12 = use12h(this._hass, this._config);
+    try {
+      el.textContent = new Intl.DateTimeFormat(lang, {
+        year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', hour12: h12,
+      }).format(new Date());
+    } catch (e) {
+      el.textContent = new Date().toLocaleString();
+    }
   }
 
   _renderStates() {
@@ -1043,7 +1130,7 @@ class ChartjsGraphCard extends HTMLElement {
     const text = toRgba('var(--primary-text-color)', this) || '#ddd';
     const gridColor = toRgba('var(--divider-color)', this, 1) || 'rgba(127,127,127,0.3)';
     const h12 = use12h(hass, c);
-    const lang = hass.locale?.language || hass.language || navigator.language;
+    const lang = getLang(hass, c);
     this._fixedHeight = undefined;
     const apexOpts = this._translateApex(c.apex_config);
 
@@ -1577,6 +1664,7 @@ class ChartjsGraphCard extends HTMLElement {
       return;
     }
     this._updating = true;
+    this._setLoading(true);
     const force = !!this._forceNext;
     this._forceNext = false;
     const c = this._config;
@@ -1699,7 +1787,7 @@ class ChartjsGraphCard extends HTMLElement {
       const exPts = [];
       if (inChart.some((s) => s.show.extremas)) {
         const h12 = use12h(this._hass, c);
-        const lang = this._hass.locale?.language || this._hass.language || navigator.language;
+        const lang = getLang(this._hass, c);
         const fmtTime = (t) => new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit', hour12: h12 }).format(new Date(t));
         inChart.forEach((s) => {
           const ex = s.show.extremas;
@@ -1744,10 +1832,12 @@ class ChartjsGraphCard extends HTMLElement {
       this._chart.update('none');
       this._renderStates();
       }
+      this._setLastUpdated();
     } catch (e) {
       console.error(`${CARD}:`, e);
       this._showError(e.message);
     }
+    this._setLoading(false);
     this._updating = false;
     if (this._pending) {
       this._pending = false;
