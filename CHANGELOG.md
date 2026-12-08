@@ -6,6 +6,32 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-08
+
+Native Chart.js extras — features Chart.js offers that apexcharts-card (and the other cards) did
+not. All opt-in, so a copied apexcharts-card config still renders identically. Each links to the
+relevant Chart.js docs in README.md.
+
+### Added
+- `decimation` (off by default): downsample large raw-history line series before drawing, via
+  Chart.js' built-in decimation plugin. `decimation: true` or
+  `decimation: { algorithm: 'lttb' | 'min-max', samples: N }`.
+  (https://www.chartjs.org/docs/latest/configuration/decimation.html)
+- `annotations[]`: threshold lines and shaded zones drawn over the chart —
+  `{ y: 25 }` (horizontal line), `{ x: <ts|ISO> }` (vertical line),
+  `{ y_min, y_max }` (horizontal zone), `{ x_min, x_max }` (time zone); each takes
+  `color`, `label`, `dash`, `opacity`, `yaxis_id`. x values are server-tz aware. Own lightweight
+  plugin — no extra dependency.
+- `yaxis[].logarithmic`: render a y-axis on a logarithmic scale (Chart.js `LogarithmicScale`).
+- `series[].gradient`: fade an `area` fill from the series colour at the line down to transparent
+  at the baseline (canvas gradient).
+- `chart_type: radar` and `chart_type: polarArea`: two more Chart.js chart types (one value per
+  series, like pie), on a radial scale.
+
+### Notes
+- `bubble` was intentionally not added: it needs a size dimension that does not map cleanly onto a
+  time series — use `scatter`.
+
 ## [0.11.0] - 2026-12-08
 
 Full 1:1 config parity — the last cosmetic apexcharts-card keys and the history cache.

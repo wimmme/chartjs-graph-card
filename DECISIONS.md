@@ -57,3 +57,13 @@ implemented:
 - `locale` routes through a new `getLang(hass, config)` helper (`config.locale || hass language`).
   It overrides the date-label language only; number formatting still follows HA `number_format`,
   exactly as apexcharts-card does.
+
+### D-6: native Chart.js extras (v0.12.0)
+With the 1:1 goal met, added features Chart.js offers that none of apexcharts-card / plotly /
+statistics-graph had, as extra motivators to choose this card. All opt-in (a copied apex config is
+unchanged): `decimation` (built-in LTTB/min-max plugin), `annotations[]` (threshold lines + shaded
+zones, own `annoPlugin`, server-tz aware), `yaxis[].logarithmic` (LogarithmicScale), `series[].gradient`
+(canvas gradient area fill), and `chart_type: radar` / `polarArea` (reuse the circular render path +
+a radial scale). **`bubble` deliberately skipped** — its size dimension has no clean mapping onto a
+time series; `scatter` covers the 2-D case. Bundle grew ~9 KB (extra controllers/scales). Documented
+in README with links to the Chart.js docs for each.

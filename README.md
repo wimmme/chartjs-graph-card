@@ -20,13 +20,16 @@ cosmetic exceptions.
 
 ## Why
 
-`apexcharts-card` was archived by its author. This card re-implements its behaviour on
-the actively maintained, MIT-licensed Chart.js, so existing dashboards keep working
-without migrating to a different chart config.
+`apexcharts-card` was archived by its author. If you are comfortable with AI tooling you
+can of course patch or adapt the original yourself — but if you just want a ready-made,
+actively working card, this is a drop-in alternative. It re-implements the full
+`apexcharts-card` behaviour on the actively maintained, MIT-licensed Chart.js, so existing
+dashboards keep working without migrating to a different chart config. The explicit goal of
+this project is to fill, 1:1, the gap the original leaves behind.
 
 ## Features
 
-- Chart types: `line`, `area`, `column`, `scatter`, `pie`, `donut`, `radialBar`
+- Chart types: `line`, `area`, `column`, `scatter`, `pie`, `donut`, `radialBar`, `radar`, `polarArea`
 - `graph_span`, `span` (start/end/offset), `update_interval`, `update_delay`
 - Data: `data_generator`, `transform`, `statistics`, `group_by` (all funcs), `offset`,
   `time_delta`, `extend_to`, `fill_raw`
@@ -39,6 +42,27 @@ without migrating to a different chart config.
 - `now` line, `brush` overview selector, zoom/pan
 - `config_templates`, `all_series_config`
 - Server-timezone rendering when the HA profile uses "server time"
+- `cache` (default on): state history persisted to the browser so a reload paints fast
+- Cosmetic card chrome: `show.loading`, `show.last_updated`, `show.version`, top-level `locale`
+
+### Native Chart.js extras (beyond apexcharts-card)
+
+These are features Chart.js offers that the original cards did not. All are **opt-in**, so a
+copied `apexcharts-card` config renders identically until you add them.
+
+- **`decimation`** — downsample dense raw-history line series before drawing, for smoother,
+  lighter long spans. `decimation: true` or
+  `decimation: {algorithm: lttb|min-max, samples: N}`.
+  ([Chart.js docs](https://www.chartjs.org/docs/latest/configuration/decimation.html))
+- **`annotations`** — threshold lines and shaded zones over the chart:
+  `{y: 25}` (horizontal line), `{x: <ts>}` (vertical line), `{y_min, y_max}` (zone),
+  `{x_min, x_max}` (time zone); each with `color`, `label`, `dash`, `opacity`.
+  (inspired by [chartjs-plugin-annotation](https://www.chartjs.org/chartjs-plugin-annotation/latest/))
+- **`yaxis[].logarithmic: true`** — logarithmic y-axis.
+  ([Chart.js docs](https://www.chartjs.org/docs/latest/axes/cartesian/logarithmic.html))
+- **`series[].gradient: true`** — gradient `area` fill fading to transparent at the baseline.
+- **`chart_type: radar` / `polarArea`** — two more Chart.js chart types.
+  ([Chart.js docs](https://www.chartjs.org/docs/latest/charts/area.html))
 
 ## Installation (manual)
 
@@ -83,11 +107,27 @@ npm run build      # bundles src/card.js -> dist/chartjs-card.js (esbuild)
 Open `test/index.html` (served over http) for a standalone render harness with mock
 Home Assistant data.
 
-## Credits
+## Credits & inspiration
 
-Configuration design and behaviour follow
-[`apexcharts-card`](https://github.com/RomRider/apexcharts-card) by RomRider (MIT).
-This is an independent re-implementation on Chart.js, not a fork of its source.
+- **[`apexcharts-card`](https://github.com/RomRider/apexcharts-card)** by RomRider (MIT) — the
+  configuration design and behaviour this card matches 1:1. This is an independent
+  re-implementation on Chart.js, **not a fork** of its source. All credit for the original
+  config language and ideas goes to its author; this project exists only to keep that
+  experience alive on a maintained charting library.
+- **[plotly-graph-card](https://github.com/dbuezas/lovelace-plotly-graph-card)** and
+  **[statistics-graph-card / HA core statistics-graph]** — inspiration for a few extras:
+  the brush/range selector, long-term statistics as a source, and the statistics min/max band.
+- **[Chart.js](https://www.chartjs.org/)** (MIT) — the rendering engine, and the source of the
+  native extras (decimation, logarithmic scale, radar/polarArea, gradient fills).
+
+### Tested & compared against
+
+Verified by copying real `apexcharts-card` configurations unchanged (only the `type` line
+swapped) and checking they render identically, on a live Home Assistant 2026.12 install with
+production dashboards (electricity-price bar/line cards, NordPool, PV/solar, statistics).
+Behaviour was cross-checked key-by-key against the `apexcharts-card` source, and the extra
+ideas against `plotly-graph-card` and the statistics-graph card. See
+[`FEATURE_PARITY.md`](FEATURE_PARITY.md) and [`DECISIONS.md`](DECISIONS.md).
 
 ## License
 

@@ -9,24 +9,30 @@ import {
   BarElement,
   PointElement,
   LinearScale,
+  LogarithmicScale,
   TimeScale,
   Filler,
   Tooltip,
   Legend,
+  Decimation,
 } from 'chart.js';
-import { DoughnutController, PieController, ArcElement } from 'chart.js';
+import { DoughnutController, PieController, PolarAreaController, RadarController, ArcElement, RadialLinearScale } from 'chart.js';
 import 'chartjs-adapter-moment';
 import moment from 'moment';
 import parseDuration from 'parse-duration';
 import zoomPlugin from 'chartjs-plugin-zoom';
 import DataLabels from 'chartjs-plugin-datalabels';
 
-Chart.register(zoomPlugin, LineController, BarController, DoughnutController, PieController, LineElement, BarElement, ArcElement, PointElement, LinearScale, TimeScale, Filler, Tooltip, Legend);
+Chart.register(
+  zoomPlugin, LineController, BarController, DoughnutController, PieController, PolarAreaController, RadarController,
+  LineElement, BarElement, ArcElement, PointElement,
+  LinearScale, LogarithmicScale, TimeScale, RadialLinearScale, Filler, Tooltip, Legend, Decimation,
+);
 // datalabels is registered but opt-in: off unless a series enables show.datalabels.
 Chart.register(DataLabels);
 Chart.defaults.plugins.datalabels = { ...(Chart.defaults.plugins.datalabels || {}), display: false };
 
-const VERSION = '0.11.0';
+const VERSION = '0.12.0';
 const CARD = 'chartjs-card';
 
 const DEFAULT_COLORS = [
@@ -712,6 +718,82 @@ const bandPlugin = {
   },
 };
 
+// ---------- annotations: threshold lines + shaded zones (native extra, not in apexcharts-card) ----------
+// Items are resolved in _update (axis key + display-space values). A `box` fills behind the data,
+// a `line` is stroked on top with an optional label. Modelled on chartjs-plugin-annotation's
+// line/box types but drawn locally so the card ships no extra dependency.
+const annoPlugin = {
+  id: 'cgcAnno',
+  beforeDatasetsDraw(chart, _args, opts) {
+    const items = opts?.items;
+    if (!items || !items.length) return;
+    const ctx = chart.ctx;
+    const { left, right, top, bottom } = chart.chartArea;
+    items.filter((a) => a.kind === 'box').forEach((a) => {
+      const sc = chart.scales[a.axis];
+      if (!sc) return;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(left, top, right - left, bottom - top);
+      ctx.clip();
+      ctx.fillStyle = a.color;
+      if (a.axis === 'x') {
+        const p1 = sc.getPixelForValue(a.from);
+        const p2 = sc.getPixelForValue(a.to);
+        ctx.fillRect(Math.min(p1, p2), top, Math.abs(p2 - p1), bottom - top);
+      } else {
+        const p1 = sc.getPixelForValue(a.from);
+        const p2 = sc.getPixelForValue(a.to);
+        ctx.fillRect(left, Math.min(p1, p2), right - left, Math.abs(p2 - p1));
+      }
+      ctx.restore();
+    });
+  },
+  afterDatasetsDraw(chart, _args, opts) {
+    const items = opts?.items;
+    if (!items || !items.length) return;
+    const ctx = chart.ctx;
+    const { left, right, top, bottom } = chart.chartArea;
+    ctx.save();
+    ctx.font = '11px var(--ha-font-family-body, Roboto, sans-serif)';
+    ctx.textBaseline = 'middle';
+    items.filter((a) => a.kind === 'line').forEach((a) => {
+      const sc = chart.scales[a.axis];
+      if (!sc) return;
+      ctx.strokeStyle = a.color;
+      ctx.lineWidth = a.width || 1.5;
+      ctx.setLineDash(a.dash || []);
+      ctx.beginPath();
+      if (a.axis === 'x') {
+        const x = sc.getPixelForValue(a.v);
+        if (x < left || x > right) return;
+        ctx.moveTo(x, top);
+        ctx.lineTo(x, bottom);
+      } else {
+        const y = sc.getPixelForValue(a.v);
+        if (y < top || y > bottom) return;
+        ctx.moveTo(left, y);
+        ctx.lineTo(right, y);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (a.label) {
+        const w = ctx.measureText(a.label).width + 8;
+        let bx;
+        let by;
+        if (a.axis === 'x') { bx = Math.min(sc.getPixelForValue(a.v) + 3, right - w); by = top + 8; }
+        else { bx = right - w - 2; by = Math.max(top + 8, sc.getPixelForValue(a.v) - 9); }
+        ctx.fillStyle = a.color;
+        ctx.fillRect(bx, by, w, 15);
+        ctx.fillStyle = a.textColor;
+        ctx.textAlign = 'left';
+        ctx.fillText(a.label, bx + 4, by + 8);
+      }
+    });
+    ctx.restore();
+  },
+};
+
 // ---------- brush selection overlay (drawn on the mini brush chart) ----------
 const brushSelectPlugin = {
   id: 'cgcBrushSel',
@@ -790,7 +872,7 @@ class ChartjsGraphCard extends HTMLElement {
       const [max, maxType] = minMaxType(y.max);
       return { ...y, key: i === 0 ? 'y' : `y${i}`, min, minType, max, maxType };
     });
-    this._circular = ['pie', 'donut', 'radialBar'].includes(c.chart_type);
+    this._circular = ['pie', 'donut', 'radialBar', 'radar', 'polarArea'].includes(c.chart_type);
     this._hasBrush = !this._circular && c.series.some((s) => s.show?.in_brush);
     this._brushSpan = c.brush?.selection_span ? duration(c.brush.selection_span, 'brush.selection_span') : 0;
     this._brushSel = null;
@@ -1182,7 +1264,7 @@ class ChartjsGraphCard extends HTMLElement {
     };
     this._yaxis.forEach((y, i) => {
       scales[y.key] = {
-        type: 'linear',
+        type: y.logarithmic ? 'logarithmic' : 'linear',
         stacked: !!c.stacked,
         position: y.opposite ? 'right' : 'left',
         display: y.show !== false,
@@ -1194,7 +1276,9 @@ class ChartjsGraphCard extends HTMLElement {
           padding: 6,
           callback: (v) => formatAxis(v, hass, y.decimals),
         },
-        afterBuildTicks: (scale) => apexTicks(scale),
+        // Even tick spacing (apexTicks) only makes sense on a linear axis; a log axis keeps
+        // Chart.js' decade ticks.
+        afterBuildTicks: y.logarithmic ? undefined : (scale) => apexTicks(scale),
       };
     });
 
@@ -1275,6 +1359,8 @@ class ChartjsGraphCard extends HTMLElement {
           },
           cgcExtremas: { points: [] },
           cgcBand: { series: [] },
+          cgcAnno: { items: [] },
+          decimation: this._decimationOptions(),
           datalabels: { display: false },
         },
       },
@@ -1282,7 +1368,7 @@ class ChartjsGraphCard extends HTMLElement {
       c.chartjs_options || {},
     );
     if (this._fixedHeight) this.shadowRoot.getElementById('graph').style.height = this._fixedHeight;
-    this._chart = new Chart(canvas, { type: 'line', data: { datasets }, options, plugins: [nowPlugin, extremasPlugin, bandPlugin] });
+    this._chart = new Chart(canvas, { type: 'line', data: { datasets }, options, plugins: [nowPlugin, extremasPlugin, bandPlugin, annoPlugin] });
     if (this._hasBrush) this._initBrush();
     this._scheduleUpdate(0, true);
   }
@@ -1412,11 +1498,21 @@ class ChartjsGraphCard extends HTMLElement {
     const labels = inChart.map((s) => this._name(s.index));
     const colors = inChart.map((s) => toRgba(s.color, this));
     const radial = c.chart_type === 'radialBar';
-    const type = c.chart_type === 'pie' ? 'pie' : 'doughnut';
+    const isRadar = c.chart_type === 'radar';
+    const isPolar = c.chart_type === 'polarArea';
+    const hasRScale = isRadar || isPolar;
+    const type = c.chart_type === 'pie' ? 'pie' : isRadar ? 'radar' : isPolar ? 'polarArea' : 'doughnut';
     const track = 'rgba(128,128,128,0.2)';
-    const datasets = radial
-      ? inChart.map((s, i) => ({ data: [0, 100], backgroundColor: [colors[i], track], borderWidth: 0, circumference: 360, rotation: 0 }))
-      : [{ data: inChart.map(() => 0), backgroundColor: colors, borderColor: bg, borderWidth: 2 }];
+    let datasets;
+    if (radial) {
+      datasets = inChart.map((s, i) => ({ data: [0, 100], backgroundColor: [colors[i], track], borderWidth: 0, circumference: 360, rotation: 0 }));
+    } else if (isRadar) {
+      // one polygon over all series as vertices; fill in the first series' colour
+      const fill = toRgba(inChart[0]?.color || 'var(--primary-color)', this, 0.25);
+      datasets = [{ data: inChart.map(() => 0), backgroundColor: fill, borderColor: colors[0], borderWidth: 2, pointBackgroundColor: colors, pointBorderColor: colors, pointRadius: 3 }];
+    } else {
+      datasets = [{ data: inChart.map(() => 0), backgroundColor: isPolar ? inChart.map((s) => toRgba(s.color, this, 0.6)) : colors, borderColor: isPolar ? colors : bg, borderWidth: 2 }];
+    }
 
     const options = mergeDeep(
       {
@@ -1426,6 +1522,9 @@ class ChartjsGraphCard extends HTMLElement {
         aspectRatio: 1.6,
         cutout: c.chart_type === 'donut' ? '62%' : radial ? '30%' : 0,
         layout: { padding: 8 },
+        scales: hasRScale
+          ? { r: { grid: { color: grid }, angleLines: { color: grid }, pointLabels: { color: text, font: { size: 11 } }, ticks: { color: text, backdropColor: 'transparent', font: { size: 10 }, callback: (v) => formatAxis(v, hass, this._yaxis[0]?.decimals) }, beginAtZero: true } }
+          : undefined,
         plugins: {
           legend: {
             display: inChart.some((s) => s.show.in_legend),
@@ -1583,11 +1682,25 @@ class ChartjsGraphCard extends HTMLElement {
       };
     }
     const curve = s.curve || 'smooth';
+    // Gradient area fill (native extra): fade the fill from the series colour at the line down to
+    // transparent at the baseline. Needs chartArea, so it is scriptable. Falls back to a flat fill
+    // before the first layout and when a color_threshold already drives the fill per segment.
+    const flatBg = toRgba(color, this, opacity);
+    const areaBg = s.gradient && !th
+      ? (gctx) => {
+          const area = gctx.chart.chartArea;
+          if (!area) return flatBg;
+          const g = gctx.chart.ctx.createLinearGradient(0, area.bottom, 0, area.top);
+          g.addColorStop(0, toRgba(color, this, 0));
+          g.addColorStop(1, toRgba(color, this, opacity));
+          return g;
+        }
+      : flatBg;
     return {
       ...base,
       type: 'line',
       borderColor: color,
-      backgroundColor: s.type === 'area' ? toRgba(color, this, opacity) : color,
+      backgroundColor: s.type === 'area' ? areaBg : color,
       fill: s.type === 'area' ? 'origin' : false,
       borderWidth: s.stroke_width ?? 5,
       borderDash: s.stroke_dash ? [].concat(s.stroke_dash, s.stroke_dash).slice(0, 2) : undefined,
@@ -1636,6 +1749,47 @@ class ChartjsGraphCard extends HTMLElement {
       },
       isObj(c.zoom) ? c.zoom : {},
     );
+  }
+
+  // Data decimation (native Chart.js extra, not in apexcharts-card): downsample large raw-history
+  // line series before drawing. Off by default (keeps 1:1 rendering); opt in with `decimation: true`
+  // or `decimation: { algorithm: 'lttb' | 'min-max', samples: N }`.
+  // See https://www.chartjs.org/docs/latest/configuration/decimation.html
+  _decimationOptions() {
+    const d = this._config.decimation;
+    if (!d) return { enabled: false };
+    const o = { enabled: true, algorithm: 'lttb' };
+    if (isObj(d)) Object.assign(o, d);
+    return o;
+  }
+
+  // Threshold lines / shaded zones (native extra). `annotations[]` entries:
+  //   { y: 25 }                     horizontal line at a value
+  //   { x: <ts | ISO string> }      vertical line at a time
+  //   { y_min: 18, y_max: 22 }      horizontal zone
+  //   { x_min, x_max }              vertical (time) zone
+  // optional: color, label, dash (true | [on,off]), width, yaxis_id. x values are shifted into the
+  // display frame (server-tz aware), y values map to the configured y-axis.
+  _resolveAnnotations(S) {
+    const list = this._config.annotations;
+    if (!Array.isArray(list) || !list.length) return [];
+    const xv = (v) => (typeof v === 'number' ? v : new Date(v).getTime()) + S;
+    const items = [];
+    list.forEach((a) => {
+      const base = toRgba(a.color || 'var(--primary-color)', this);
+      const dash = a.dash === true ? [6, 4] : Array.isArray(a.dash) ? a.dash : [];
+      const yKey = a.yaxis_id ? (this._yaxis.find((y) => y.id === a.yaxis_id)?.key || 'y') : 'y';
+      if (a.y !== undefined) {
+        items.push({ kind: 'line', axis: yKey, v: a.y, color: base, textColor: contrastText(base), label: a.label, dash, width: a.width });
+      } else if (a.x !== undefined) {
+        items.push({ kind: 'line', axis: 'x', v: xv(a.x), color: base, textColor: contrastText(base), label: a.label, dash, width: a.width });
+      } else if (a.y_min !== undefined || a.y_max !== undefined) {
+        items.push({ kind: 'box', axis: yKey, from: a.y_min, to: a.y_max, color: toRgba(a.color || 'var(--primary-color)', this, a.opacity ?? 0.12) });
+      } else if (a.x_min !== undefined || a.x_max !== undefined) {
+        items.push({ kind: 'box', axis: 'x', from: xv(a.x_min), to: xv(a.x_max), color: toRgba(a.color || 'var(--primary-color)', this, a.opacity ?? 0.12) });
+      }
+    });
+    return items;
   }
 
   _setZoomed(z) {
@@ -1828,6 +1982,7 @@ class ChartjsGraphCard extends HTMLElement {
         if (pts.length > 1) bandSeries.push({ yKey, color: toRgba(s.color, this, 0.15), points: pts });
       });
       this._chart.options.plugins.cgcBand.series = bandSeries;
+      this._chart.options.plugins.cgcAnno.items = this._resolveAnnotations(S);
       if (this._chart.options.plugins.cgcNow) this._chart.options.plugins.cgcNow.shift = S;
       this._chart.update('none');
       this._renderStates();

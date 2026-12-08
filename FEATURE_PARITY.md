@@ -83,11 +83,24 @@ Legend: ✅ done · 🟡 partial · ⏸️ deferred (low priority) · ⬜ not ye
 | `chartjs_options` | ✅ | native Chart.js options deep-merged |
 | generic `apex_config.annotations` | ➖ | ApexCharts-specific; use `now` / `color_threshold` |
 
-## Beyond apexcharts-card (Fase C)
+## Beyond apexcharts-card (Fase C — plotly / statistics-graph-card)
 
 | Feature (source) | Status | Notes |
 |---|---|---|
 | statistics min/max band (statistics-graph-card) | ✅ | `series[].show.band` on a `statistics` series: shaded min/max envelope behind the mean line (opt-in; auto y-axis widened to fit) |
+
+## Native Chart.js extras (not in apexcharts-card, plotly or statistics-graph-card)
+
+All opt-in; a copied apex config renders identically. Each links to Chart.js docs in README.md.
+
+| Feature | Status | Notes |
+|---|---|---|
+| `decimation` (LTTB / min-max) | ✅ | downsample dense raw-history line series; Chart.js built-in decimation plugin |
+| `annotations[]` (threshold lines + zones) | ✅ | horizontal/vertical lines and shaded boxes with labels; own plugin, server-tz aware |
+| `yaxis[].logarithmic` | ✅ | logarithmic y-axis (Chart.js `LogarithmicScale`) |
+| `series[].gradient` | ✅ | gradient `area` fill fading to transparent at the baseline |
+| `chart_type: radar` / `polarArea` | ✅ | two more Chart.js chart types (one value per series) |
+| `chart_type: bubble` | ➖ | no clean size dimension for a time series — use `scatter` |
 
 ## Not planned (ApexCharts-specific)
 
