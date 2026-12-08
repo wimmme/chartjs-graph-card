@@ -6,6 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-08
+
+Fase C — adopt the one genuinely new feature from statistics-graph-card.
+
+### Added
+- `series[].show.band`: for a series backed by `statistics`, draw the `min`..`max` range as a
+  shaded envelope behind the mean line (statistics-graph-card's signature feature; no
+  apexcharts-card equivalent). Opt-in, so it never changes an existing apex config. An auto
+  y-axis is widened to include the band so it is never clipped.
+
 ## [0.9.0] - 2026-12-08
 
 Config-compatibility audit vs apexcharts-card — closing the remaining 1:1 gaps.

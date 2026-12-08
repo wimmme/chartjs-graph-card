@@ -19,11 +19,12 @@ Status of the candidate features:
 | **Min/max band around a mean line** (statistics-graph) | **Not implemented** | **Candidate — the one genuinely new feature** |
 | Period chips / UI period switcher (statistics-graph) | Not implemented | Low value — `graph_span`/`group_by` already cover it; adds UI surface. Defer |
 
-### D-C1: min/max band
+### D-C1: min/max band — DONE (v0.10.0)
 `statistics-graph-card`'s signature feature is drawing the `mean` as a line with the
 `min`..`max` range shaded behind it (one statistic entity, three values). apexcharts-card
-has no equivalent. Proposed as an opt-in so it never changes existing apex configs.
-**Awaiting user go/no-go** before implementing (scope decision per roadmap §5).
+has no equivalent. Implemented as opt-in `series[].show.band` (plugin-drawn so the 1:1
+dataset↔series mapping stays intact; an auto y-axis is widened to fit the band). User
+approved building it; the period-switcher UI was declined as scope-creep.
 
 ## Project decisions (from roadmap §9)
 

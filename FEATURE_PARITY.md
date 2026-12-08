@@ -81,6 +81,12 @@ Legend: ✅ done · 🟡 partial · ⏸️ deferred (low priority) · ⬜ not ye
 | `chartjs_options` | ✅ | native Chart.js options deep-merged |
 | generic `apex_config.annotations` | ➖ | ApexCharts-specific; use `now` / `color_threshold` |
 
+## Beyond apexcharts-card (Fase C)
+
+| Feature (source) | Status | Notes |
+|---|---|---|
+| statistics min/max band (statistics-graph-card) | ✅ | `series[].show.band` on a `statistics` series: shaded min/max envelope behind the mean line (opt-in; auto y-axis widened to fit) |
+
 ## Not planned (ApexCharts-specific)
 
 - Raw `apex_config` features with no Chart.js equivalent (sparkline chrome, specific toolbar).

@@ -11,8 +11,16 @@ const prices=[]; for(let i=0;i<48*4;i++){const t=base+i*q; prices.push({time:new
 const hass={language:'nl',locale:{language:'nl',number_format:'language',time_format:'24'},
  states:{'sensor.entso':{entity_id:'sensor.entso',state:'0.25',attributes:{prices,unit_of_measurement:'€/kWh',friendly_name:'ENTSO'}},
   'sensor.pv':{entity_id:'sensor.pv',state:'1200',attributes:{unit_of_measurement:'W',friendly_name:'PV'}},
-  'sensor.grid':{entity_id:'sensor.grid',state:'800',attributes:{unit_of_measurement:'W',friendly_name:'Net'}}},
- callWS:async()=>({})};
+  'sensor.grid':{entity_id:'sensor.grid',state:'800',attributes:{unit_of_measurement:'W',friendly_name:'Net'}},
+  'sensor.temp':{entity_id:'sensor.temp',state:'19.5',attributes:{unit_of_measurement:'°C',friendly_name:'Temperatuur'}}},
+ callWS:async(msg)=>{
+   if(msg&&msg.type==='recorder/statistics_during_period'){
+     const id=msg.statistic_ids[0], out=[]; const h=3600e3; const s0=Math.floor((now-24*h)/h)*h;
+     for(let i=0;i<24;i++){const st=s0+i*h; const mean=18+4*Math.sin(i/3); out.push({start:st,end:st+h,mean,min:mean-2.5,max:mean+2.5});}
+     return {[id]:out};
+   }
+   return {};
+ }};
 
 function add(cfg){const el=document.createElement('chartjs-card');el.setConfig(cfg);document.getElementById('host').appendChild(el);el.hass=hass;}
 
@@ -104,4 +112,10 @@ add({type:'custom:chartjs-card',graph_span:'6h',
   {entity:'sensor.entso',name:'Prijs',float_precision:3,show:{in_chart:true,in_header:true},
    header_actions:{tap_action:{action:'navigate',navigation_path:'/lovelace/test'}},
    data_generator:'return entity.attributes.prices.map(e=>[new Date(e.time), e.price]);'}]});
+
+// 14) statistics min/max band (Fase C)
+add({type:'custom:chartjs-card',graph_span:'24h',
+ header:{show:true,show_states:true,title:'statistics min/max band'},yaxis:[{decimals:1}],
+ series:[{entity:'sensor.temp',name:'Temp',color:'#e67e22',float_precision:1,
+   statistics:{type:'mean',period:'hour'},show:{in_chart:true,band:true}}]});
 </script></body></html>

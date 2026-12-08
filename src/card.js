@@ -26,7 +26,7 @@ Chart.register(zoomPlugin, LineController, BarController, DoughnutController, Pi
 Chart.register(DataLabels);
 Chart.defaults.plugins.datalabels = { ...(Chart.defaults.plugins.datalabels || {}), display: false };
 
-const VERSION = '0.9.0';
+const VERSION = '0.10.0';
 const CARD = 'chartjs-card';
 
 const DEFAULT_COLORS = [
@@ -289,6 +289,7 @@ class Series {
     this.index = index;
     this.cfg = cfg;
     this.raw = []; // [ts, value][] raw history / statistics / generated
+    this.band = null; // [ts, min, max][] for statistics min/max band (show.band)
     this.points = []; // computed (grouped) points
     this.lastFetch = 0;
     this.lastEnd = 0;
@@ -379,22 +380,30 @@ class Series {
       } else {
         const st = cfg.statistics;
         const period = st.period || 'hour';
+        const wantBand = !!cfg.show?.band;
+        const mainType = st.type || 'mean';
+        const types = wantBand ? [...new Set([mainType, 'min', 'max'])] : [mainType];
         const res = await hass.callWS({
           type: 'recorder/statistics_during_period',
           start_time: new Date(startHistory).toISOString(),
           end_time: end.toISOString(),
           statistic_ids: [cfg.entity],
           period,
-          types: [st.type || 'mean'],
+          types,
         });
         const half = { '5minute': 150000, hour: 1800000, day: 43200000, week: 259200000, month: 1296000000 }[period] ?? 1800000;
         const last = { v: null };
-        this.raw = (res?.[cfg.entity] || []).map((item) => {
+        const rows = res?.[cfg.entity] || [];
+        const mapped = rows.map((item) => {
           const s = typeof item.start === 'number' ? item.start : new Date(item.start).getTime();
           const e = typeof item.end === 'number' ? item.end : new Date(item.end).getTime();
           const t = !st.align || st.align === 'middle' ? s + half : st.align === 'start' ? s : e;
-          return [t, this._parse(item[st.type || 'mean'], item, last)];
+          return { t, item };
         });
+        this.raw = mapped.map(({ t, item }) => [t, this._parse(item[mainType], item, last)]);
+        this.band = wantBand
+          ? mapped.map(({ t, item }) => [t, item.min == null ? null : Number(item.min), item.max == null ? null : Number(item.max)])
+          : null;
         this.lastFetch = Date.now();
         this.lastEnd = end.getTime();
       }
@@ -615,6 +624,41 @@ const extremasPlugin = {
       ctx.fillText(p.text, bx + 4, by + 7);
     }
     ctx.restore();
+  },
+};
+
+// ---------- statistics min/max band (shaded envelope behind a mean line) ----------
+const bandPlugin = {
+  id: 'cgcBand',
+  beforeDatasetsDraw(chart, _args, opts) {
+    const series = opts?.series;
+    if (!series || !series.length) return;
+    const xs = chart.scales.x;
+    const { left, right, top, bottom } = chart.chartArea;
+    const ctx = chart.ctx;
+    series.forEach((b) => {
+      const ys = chart.scales[b.yKey];
+      if (!ys || !b.points || b.points.length < 2) return;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(left, top, right - left, bottom - top);
+      ctx.clip();
+      ctx.beginPath();
+      b.points.forEach(([x, , mx], i) => {
+        const px = xs.getPixelForValue(x);
+        const py = ys.getPixelForValue(mx);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      for (let i = b.points.length - 1; i >= 0; i -= 1) {
+        const [x, mn] = b.points[i];
+        ctx.lineTo(xs.getPixelForValue(x), ys.getPixelForValue(mn));
+      }
+      ctx.closePath();
+      ctx.fillStyle = b.color;
+      ctx.fill();
+      ctx.restore();
+    });
   },
 };
 
@@ -1143,6 +1187,7 @@ class ChartjsGraphCard extends HTMLElement {
             textColor: contrastText(toRgba(c.now?.color || 'var(--primary-color)', this)),
           },
           cgcExtremas: { points: [] },
+          cgcBand: { series: [] },
           datalabels: { display: false },
         },
       },
@@ -1150,7 +1195,7 @@ class ChartjsGraphCard extends HTMLElement {
       c.chartjs_options || {},
     );
     if (this._fixedHeight) this.shadowRoot.getElementById('graph').style.height = this._fixedHeight;
-    this._chart = new Chart(canvas, { type: 'line', data: { datasets }, options, plugins: [nowPlugin, extremasPlugin] });
+    this._chart = new Chart(canvas, { type: 'line', data: { datasets }, options, plugins: [nowPlugin, extremasPlugin, bandPlugin] });
     if (this._hasBrush) this._initBrush();
     this._scheduleUpdate(0, true);
   }
@@ -1623,13 +1668,32 @@ class ChartjsGraphCard extends HTMLElement {
           if (c.series[id].invert) [min, max] = [max === null ? null : -max, min === null ? null : -min];
           if (min !== null && (mn === null || min < mn)) mn = min;
           if (max !== null && (mx === null || max > mx)) mx = max;
+          // include the min/max band's extremes so it is not clipped
+          if (c.series[id].show.band && this._series[id]?.band) {
+            const lo = start.getTime() + off;
+            const hi = end.getTime() + off;
+            this._series[id].band.forEach(([t, bmn, bmx]) => {
+              if (t < lo || t > hi || bmn === null || bmx === null) return;
+              let [lmn, lmx] = c.series[id].invert ? [-bmx, -bmn] : [bmn, bmx];
+              if (mn === null || lmn < mn) mn = lmn;
+              if (mx === null || lmx > mx) mx = lmx;
+            });
+          }
         });
         if (y.align_to !== undefined) {
           if (mn !== null && y.minType !== 'fixed' && mn % y.align_to !== 0) mn = mn >= 0 ? mn - (mn % y.align_to) : -(y.align_to + (mn % y.align_to) - mn);
           if (mx !== null && y.maxType !== 'fixed' && mx % y.align_to !== 0) mx = mx >= 0 ? y.align_to - (mx % y.align_to) + mx : (mx % y.align_to) - mx;
         }
-        sc.min = y.minType === 'fixed' ? y.min : y.minType === 'auto' || mn === null ? undefined : applyMinMax(true, mn, y.min, y.minType);
-        sc.max = y.maxType === 'fixed' ? y.max : y.maxType === 'auto' || mx === null ? undefined : applyMinMax(false, mx, y.max, y.maxType);
+        // An auto axis normally lets Chart.js scale to the datasets; but the band is plugin-drawn
+        // (not a dataset), so for an auto axis carrying a band we must set the range explicitly.
+        const hasBand = ids.some((id) => c.series[id].show.band && this._series[id]?.band);
+        const pad = mn !== null && mx !== null ? (mx - mn) * 0.05 || 1 : 0;
+        sc.min = y.minType === 'fixed' ? y.min
+          : y.minType === 'auto' ? (hasBand && mn !== null ? mn - pad : undefined)
+            : mn === null ? undefined : applyMinMax(true, mn, y.min, y.minType);
+        sc.max = y.maxType === 'fixed' ? y.max
+          : y.maxType === 'auto' ? (hasBand && mx !== null ? mx + pad : undefined)
+            : mx === null ? undefined : applyMinMax(false, mx, y.max, y.maxType);
       });
       // extremas (min/max markers per series)
       const exPts = [];
@@ -1661,6 +1725,21 @@ class ChartjsGraphCard extends HTMLElement {
         });
       }
       this._chart.options.plugins.cgcExtremas.points = exPts;
+      // statistics min/max band (show.band)
+      const bandSeries = [];
+      inChart.forEach((s) => {
+        if (!s.show.band) return;
+        const g = this._series[s.index];
+        if (!g || !g.band) return;
+        const shift = s._offset - s._timeDelta - S;
+        const yIdx = s.yaxis_id ? this._yaxis.findIndex((y) => y.id === s.yaxis_id) : 0;
+        const yKey = this._yaxis[Math.max(yIdx, 0)].key;
+        const pts = g.band
+          .filter((p) => p[1] !== null && p[2] !== null)
+          .map(([t, mn, mx]) => (s.invert ? [t - shift, -mx, -mn] : [t - shift, mn, mx]));
+        if (pts.length > 1) bandSeries.push({ yKey, color: toRgba(s.color, this, 0.15), points: pts });
+      });
+      this._chart.options.plugins.cgcBand.series = bandSeries;
       if (this._chart.options.plugins.cgcNow) this._chart.options.plugins.cgcNow.shift = S;
       this._chart.update('none');
       this._renderStates();
