@@ -66,4 +66,21 @@ add({type:'custom:chartjs-card',graph_span:'36h',span:{start:'hour',offset:'-3h'
    show:{in_header:'before_now',legend_value:false,header_color_threshold:true},
    color_threshold:[{value:0.10,color:'#2ecc71'},{value:0.28,color:'#f39c12'},{value:0.36,color:'#e74c3c'}],
    data_generator:'return entity.attributes.prices.map(e=>[new Date(e.time), e.price]);'}]});
+
+// 8) pie
+add({type:'custom:chartjs-card',chart_type:'pie',header:{show:true,title:'pie'},
+ series:[{entity:'sensor.pv',name:'PV',color:'#2ecc71',float_precision:0,data_generator:'return [[Date.now(),40]];'},
+  {entity:'sensor.grid',name:'Net',color:'#e67e22',float_precision:0,data_generator:'return [[Date.now(),30]];'},
+  {entity:'sensor.entso',name:'Batterij',color:'#3498db',float_precision:0,data_generator:'return [[Date.now(),20]];'}]});
+
+// 9) donut with percent datalabels
+add({type:'custom:chartjs-card',chart_type:'donut',header:{show:true,title:'donut (percent)'},
+ series:[{entity:'sensor.pv',name:'PV',color:'#2ecc71',float_precision:0,show:{datalabels:'percent'},data_generator:'return [[Date.now(),40]];'},
+  {entity:'sensor.grid',name:'Net',color:'#e67e22',float_precision:0,show:{datalabels:'percent'},data_generator:'return [[Date.now(),30]];'},
+  {entity:'sensor.entso',name:'Batterij',color:'#3498db',float_precision:0,show:{datalabels:'percent'},data_generator:'return [[Date.now(),20]];'}]});
+
+// 10) radialBar (values as % of 0..100)
+add({type:'custom:chartjs-card',chart_type:'radialBar',header:{show:true,title:'radialBar'},yaxis:[{min:0,max:100}],
+ series:[{entity:'sensor.pv',name:'Zon',color:'#f1c40f',float_precision:0,data_generator:'return [[Date.now(),72]];'},
+  {entity:'sensor.grid',name:'Batterij',color:'#2ecc71',float_precision:0,data_generator:'return [[Date.now(),45]];'}]});
 </script></body></html>

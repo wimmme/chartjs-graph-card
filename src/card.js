@@ -26,7 +26,7 @@ Chart.register(zoomPlugin, LineController, BarController, DoughnutController, Pi
 Chart.register(DataLabels);
 Chart.defaults.plugins.datalabels = { ...(Chart.defaults.plugins.datalabels || {}), display: false };
 
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 const CARD = 'chartjs-card';
 
 const DEFAULT_COLORS = [
@@ -624,6 +624,7 @@ class ChartjsGraphCard extends HTMLElement {
       const [max, maxType] = minMaxType(y.max);
       return { ...y, key: i === 0 ? 'y' : `y${i}`, min, minType, max, maxType };
     });
+    this._circular = ['pie', 'donut', 'radialBar'].includes(c.chart_type);
     this._config = c;
     this._series = c.series.map((s, i) => (s.entity ? new Series(i, s) : undefined));
     this._entities = [];
@@ -837,6 +838,7 @@ class ChartjsGraphCard extends HTMLElement {
   _initChart() {
     const canvas = this.shadowRoot.querySelector('canvas');
     if (!canvas || !this._hass) return;
+    if (this._circular) return this._initCircular(canvas);
     const c = this._config;
     const hass = this._hass;
     const text = toRgba('var(--primary-text-color)', this) || '#ddd';
@@ -1017,6 +1019,141 @@ class ChartjsGraphCard extends HTMLElement {
     };
   }
 
+  // ----- pie / donut / radialBar -----
+  _initCircular(canvas) {
+    const c = this._config;
+    const hass = this._hass;
+    const text = toRgba('var(--primary-text-color)', this) || '#ddd';
+    const bg = toRgba('var(--card-background-color)', this) || '#222';
+    const grid = toRgba('var(--divider-color)', this, 1) || 'rgba(127,127,127,0.3)';
+    const inChart = c.series.filter((s) => s.show.in_chart);
+    const labels = inChart.map((s) => this._name(s.index));
+    const colors = inChart.map((s) => toRgba(s.color, this));
+    const radial = c.chart_type === 'radialBar';
+    const type = c.chart_type === 'pie' ? 'pie' : 'doughnut';
+    const track = 'rgba(128,128,128,0.2)';
+    const datasets = radial
+      ? inChart.map((s, i) => ({ data: [0, 100], backgroundColor: [colors[i], track], borderWidth: 0, circumference: 360, rotation: 0 }))
+      : [{ data: inChart.map(() => 0), backgroundColor: colors, borderColor: bg, borderWidth: 2 }];
+
+    const options = mergeDeep(
+      {
+        animation: false,
+        responsive: true,
+        maintainAspectRatio: !c.section_mode,
+        aspectRatio: 1.6,
+        cutout: c.chart_type === 'donut' ? '62%' : radial ? '30%' : 0,
+        layout: { padding: 8 },
+        plugins: {
+          legend: {
+            display: inChart.some((s) => s.show.in_legend),
+            position: 'bottom',
+            labels: {
+              color: text,
+              usePointStyle: true,
+              pointStyle: 'circle',
+              boxWidth: 8,
+              boxHeight: 8,
+              font: { size: 12 },
+              generateLabels: () =>
+                inChart.map((s, i) => ({
+                  text: s.show.legend_value
+                    ? `${labels[i]}: ${this._circularLegendValue(i)}`
+                    : labels[i],
+                  fillStyle: colors[i],
+                  strokeStyle: colors[i],
+                  fontColor: text,
+                  hidden: false,
+                  index: i,
+                })),
+            },
+            onClick: () => {},
+          },
+          tooltip: {
+            backgroundColor: bg,
+            titleColor: text,
+            bodyColor: text,
+            borderColor: grid,
+            borderWidth: 1,
+            callbacks: {
+              label: (ctx) => {
+                const i = radial ? ctx.datasetIndex : ctx.dataIndex;
+                const s = inChart[i];
+                const v = this._headerState[s.index];
+                return ` ${labels[i]}: ${v === null || v === undefined ? 'N/A' : formatNumber(v, hass, s.float_precision)} ${radial ? '%' : this._uom(s.index)}`;
+              },
+              title: (items) => (radial ? '' : items.length ? labels[items[0].dataIndex] : ''),
+            },
+          },
+          datalabels: {
+            display: (ctx) => {
+              const i = radial ? ctx.datasetIndex : ctx.dataIndex;
+              return inChart[i]?.show.datalabels !== false && (radial ? ctx.dataIndex === 0 : true);
+            },
+            color: (ctx) => contrastText(radial ? colors[ctx.datasetIndex] : colors[ctx.dataIndex]),
+            font: { size: 11, weight: 500 },
+            formatter: (value, ctx) => {
+              const i = radial ? ctx.datasetIndex : ctx.dataIndex;
+              const s = inChart[i];
+              const dl = s.show.datalabels;
+              if (dl === 'percent') {
+                const tot = this._chart?.data?.datasets?.[0]?.data?.reduce((a, b) => a + (b || 0), 0) || 0;
+                return tot ? `${Math.round((value / tot) * 100)}%` : '';
+              }
+              const v = this._headerState[s.index];
+              return `${formatNumber(v, hass, s.float_precision) ?? ''}${radial ? '%' : ''}`;
+            },
+          },
+          zoom: { zoom: { wheel: { enabled: false }, pinch: { enabled: false }, drag: { enabled: false } }, pan: { enabled: false } },
+        },
+      },
+      this._translateApex(c.apex_config),
+      c.chartjs_options || {},
+    );
+    this._chart = new Chart(canvas, { type, data: { labels, datasets }, options });
+    this._scheduleUpdate(0, true);
+  }
+
+  _circularLegendValue(i) {
+    const s = this._config.series.filter((x) => x.show.in_chart)[i];
+    const v = this._headerState[s.index];
+    const uom = this._config.chart_type === 'radialBar' ? '%' : this._uom(s.index);
+    return `${v === null || v === undefined ? 'N/A' : formatNumber(v, this._hass, s.float_precision)} ${uom}`.trim();
+  }
+
+  _updateCircular(start, end) {
+    const c = this._config;
+    const inChart = c.series.filter((s) => s.show.in_chart);
+    const radial = c.chart_type === 'radialBar';
+    // header/legend values = last state (radialBar: percentage of the y-axis range)
+    inChart.forEach((s) => {
+      const g = this._series[s.index];
+      let v = g ? g.lastState : null;
+      if (v !== null && s.invert) v = -v;
+      if (radial && v !== null) {
+        const y = this._yaxis[0] || {};
+        const lo = y.minType === 'fixed' ? y.min : 0;
+        const hi = y.maxType === 'fixed' ? y.max : 100;
+        v = Math.round(((v - lo) * 100) / (hi - lo));
+      }
+      this._headerState[s.index] = v;
+    });
+    if (radial) {
+      inChart.forEach((s, di) => {
+        const pct = Math.max(0, Math.min(100, this._headerState[s.index] ?? 0));
+        this._chart.data.datasets[di].data = [pct, 100 - pct];
+      });
+    } else {
+      this._chart.data.datasets[0].data = inChart.map((s) => {
+        const v = this._headerState[s.index];
+        return v === null || v === undefined ? 0 : Math.abs(v);
+      });
+      this._chart.data.labels = inChart.map((s) => this._name(s.index));
+    }
+    this._chart.update('none');
+    this._renderStates();
+  }
+
   _dataset(s) {
     const color = toRgba(s.color, this);
     const opacity = s.opacity !== undefined ? s.opacity : s.type === 'area' ? DEFAULT_AREA_OPACITY : 1;
@@ -1142,6 +1279,9 @@ class ChartjsGraphCard extends HTMLElement {
           return g.update(this._hass, new Date(start.getTime() + off), new Date(end.getTime() + off), force);
         }),
       );
+      if (this._circular) {
+        this._updateCircular(start, end);
+      } else {
       const inChart = c.series.filter((s) => s.show.in_chart);
       inChart.forEach((s, di) => {
         const g = this._series[s.index];
@@ -1228,6 +1368,7 @@ class ChartjsGraphCard extends HTMLElement {
       this._chart.options.plugins.cgcExtremas.points = exPts;
       this._chart.update('none');
       this._renderStates();
+      }
     } catch (e) {
       console.error(`${CARD}:`, e);
       this._showError(e.message);

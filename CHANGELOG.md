@@ -6,6 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-08
+
+Feature-parity batch 2 vs apexcharts-card (chart types).
+
+### Added
+- `chart_type: pie` / `donut`: one slice per series (value = last state), per-series colours, value or `percent` datalabels.
+- `chart_type: radialBar`: concentric rings, each series' value shown as a percentage of its y-axis `min`/`max` (default 0–100), with a track background.
+- Circular charts get their own legend/tooltip (per-series) and honour `show.in_legend` / `show.legend_value` / `show.datalabels`.
+
 ## [0.4.0] - 2026-12-08
 
 Feature-parity batch 1 vs apexcharts-card (time-series features).

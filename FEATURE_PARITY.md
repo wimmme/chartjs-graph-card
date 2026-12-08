@@ -34,8 +34,8 @@ Legend: ✅ done · 🟡 partial · ⬜ not yet · ➖ n/a (apex/ApexCharts-spec
 | `area` | ✅ | |
 | `column` | ✅ | |
 | `scatter` | ⬜ | |
-| `pie` / `donut` | ⬜ | Batch 2 (Chart.js doughnut/pie) |
-| `radialBar` | ⬜ | Batch 2 (doughnut + cutout) |
+| `pie` / `donut` | ✅ | one slice per series (value = last state); value/`percent` datalabels |
+| `radialBar` | ✅ | concentric rings; value as % of y-axis min/max |
 
 ## Styling / display
 
@@ -49,7 +49,7 @@ Legend: ✅ done · 🟡 partial · ⬜ not yet · ➖ n/a (apex/ApexCharts-spec
 | `color_threshold` (line/area/column) | ✅ | below-lowest → lowest colour (apex behaviour) |
 | `header_color_threshold` | ✅ | stepped (column) / interpolated (line) |
 | `stacked` | ✅ | columns share a stack; lines independent |
-| `series[].show.datalabels` | 🟡 | value labels (chartjs-plugin-datalabels); `total`/`percent` basic |
+| `series[].show.datalabels` | ✅ | value labels (chartjs-plugin-datalabels); `percent` on pie/donut; `total` basic |
 | `series[].show.extremas` (true/time/min/max/min+time/max+time) | ✅ | markers + value (+time) labels |
 | `yaxis` (multiple, min/max, decimals, align_to, opposite, id) | ✅ | min/max: number / `~soft` / `\|abs\|` / auto |
 | `now` line (show/label/color) | ✅ | custom plugin |
