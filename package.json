@@ -1,6 +1,6 @@
 {
   "name": "chartjs-graph-card",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Home Assistant time-series card on Chart.js (MIT), drop-in successor to apexcharts-card",
   "license": "MIT",
   "private": true,

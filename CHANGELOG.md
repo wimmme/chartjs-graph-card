@@ -6,6 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-08
+
+### Fixed
+- A `data_generator` series whose entity is temporarily `unavailable`/`unknown` (e.g. its
+  integration is reloading or offline) no longer replaces the chart with a red error. The
+  attributes are gone during such a gap, so a generator reading them throws; this is now
+  treated as a transient data gap — the last data is kept and the chart renders on. A
+  generator that throws while its entity *is* available is still reported as an error, so
+  genuinely broken generators stay debuggable.
+
 ## [1.0.0] - 2026-12-08
 
 First public release.

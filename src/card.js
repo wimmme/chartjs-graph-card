@@ -32,7 +32,7 @@ Chart.register(
 Chart.register(DataLabels);
 Chart.defaults.plugins.datalabels = { ...(Chart.defaults.plugins.datalabels || {}), display: false };
 
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const CARD = 'chartjs-graph-card';
 
 const DEFAULT_COLORS = [
@@ -424,8 +424,17 @@ class Series {
         const data = await fn(entity, start, end, hass, moment);
         this.raw = (data || []).map(([t, v]) => [new Date(t).getTime(), v === null || v === undefined ? null : Number(v)]);
       } catch (e) {
-        const f = cfg.data_generator.trim();
-        throw new Error(`${e.name}: ${e.message} in '${f.length > 100 ? f.slice(0, 98) + '...' : f}'`);
+        // When the entity is temporarily unavailable/unknown (e.g. its integration is
+        // reloading or offline), its attributes are gone, so a generator that reads them
+        // throws. That is a transient data gap, not a config error: keep the last data and
+        // render on, instead of replacing the chart with a red error (apexcharts-card would
+        // surface it). A generator that throws while the entity IS available is a real error
+        // and is still reported, so broken generators stay debuggable.
+        const st = entity?.state;
+        if (entity && st !== 'unavailable' && st !== 'unknown') {
+          const f = cfg.data_generator.trim();
+          throw new Error(`${e.name}: ${e.message} in '${f.length > 100 ? f.slice(0, 98) + '...' : f}'`);
+        }
       }
     } else if (cfg.statistics) {
       if (!force && Date.now() - this.lastFetch < MIN_STATISTICS_REFETCH_MS && this.lastEnd === end.getTime()) {

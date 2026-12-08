@@ -1,0 +1,23 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>body{background:#0f0f0f;color:#e6e6e6;font-family:Roboto,Arial,sans-serif;margin:0;padding:24px;
+--primary-text-color:#e6e6e6;--secondary-text-color:#9b9b9b;--primary-color:#03a9f4;--accent-color:#ff9800;--divider-color:rgba(230,230,230,.14);--card-background-color:#1c1c1c}
+#host{max-width:620px;margin:0 auto}ha-card{display:block;background:#1c1c1c;border-radius:14px}</style>
+<script type="module" src="../dist/chartjs-graph-card.js"></script></head><body>
+<div id="host"></div>
+<script type="module">
+await customElements.whenDefined('chartjs-graph-card');
+// Entity is UNAVAILABLE with restored attributes (no `prices`) — exactly the prod condition.
+const hass={language:'nl',locale:{language:'nl',number_format:'language',time_format:'24'},
+ states:{'sensor.entso':{entity_id:'sensor.entso',state:'unavailable',attributes:{restored:true,unit_of_measurement:'€/kWh',friendly_name:'ENTSO'}}},
+ callWS:async()=>({})};
+const el=document.createElement('chartjs-graph-card');
+el.setConfig({type:'custom:chartjs-graph-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},now:{show:true,label:'Now'},
+ header:{show:true,show_states:true,colorize_states:true,title:'Electriciteitsprijzen ENTSO'},yaxis:[{decimals:2}],
+ series:[{entity:'sensor.entso',name:'Inkoop',type:'column',color:'#03b2cb',float_precision:3,show:{in_header:'before_now',legend_value:false},
+   data_generator:'return entity.attributes.prices.map((entry) => { return [new Date(entry.time), entry.price * 1.019 + 0.150617]; });'},
+  {entity:'sensor.entso',name:'Verkoop',type:'line',color:'#ff9800',float_precision:3,show:{in_header:'before_now',legend_value:false},
+   data_generator:'return entity.attributes.prices.map((entry) => { return [new Date(entry.time), entry.price - 0.012965]; });'}]});
+document.getElementById('host').appendChild(el);el.hass=hass;
+// expose any card error text for the screenshot/grep
+setTimeout(()=>{const err=el.shadowRoot && el.shadowRoot.textContent.includes('TypeError');document.title = err ? 'HAS_ERROR' : 'NO_ERROR';},3000);
+</script></body></html>
