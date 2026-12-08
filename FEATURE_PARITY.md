@@ -1,0 +1,81 @@
+# Feature parity vs apexcharts-card
+
+Matrix of `apexcharts-card` configuration keys and their status in `chartjs-card`.
+A feature is ✅ only when implemented **and** verified (local render harness or ha-test).
+
+Legend: ✅ done · 🟡 partial · ⬜ not yet · ➖ n/a (apex/ApexCharts-specific, no 1:1 need)
+
+## Core / data
+
+| Key | Status | Notes |
+|---|---|---|
+| `series[].entity` | ✅ | |
+| `series[].attribute` | ✅ | |
+| `series[].data_generator` | ✅ | `entity, start, end, hass, moment` in scope |
+| `series[].transform` | ✅ | `x, hass, entity` in scope |
+| `series[].statistics` | ✅ | `recorder/statistics_during_period`, period/type/align |
+| `group_by` (duration/func/fill/start_with_last) | ✅ | funcs: raw/avg/min/max/last/first/median/sum/delta/diff |
+| `graph_span` | ✅ | |
+| `span` (start/end/offset) | ✅ | |
+| `series[].offset` / `time_delta` | ✅ | |
+| `series[].extend_to` (end/now) | ✅ | |
+| `series[].fill_raw` | ✅ | |
+| `update_interval` / `update_delay` | ✅ | |
+| `all_series_config` | ✅ | |
+| `config_templates` | 🟡 | implemented (`chartjs_card_templates` or `apexcharts_card_templates` in Lovelace config); verify on ha-test |
+| `cache` | ⬜ | history not persisted across reloads yet |
+| server timezone | ⬜ | uses browser tz |
+
+## Chart types
+
+| Type | Status | Notes |
+|---|---|---|
+| `line` | ✅ | |
+| `area` | ✅ | |
+| `column` | ✅ | |
+| `scatter` | ⬜ | |
+| `pie` / `donut` | ⬜ | Batch 2 (Chart.js doughnut/pie) |
+| `radialBar` | ⬜ | Batch 2 (doughnut + cutout) |
+
+## Styling / display
+
+| Key | Status | Notes |
+|---|---|---|
+| `series[].color` / `color_list` | ✅ | CSS vars resolved |
+| `series[].type` curve (smooth/straight/stepline/monotoneCubic) | ✅ | |
+| `series[].stroke_width` / `stroke_dash` | ✅ | |
+| `series[].opacity` | ✅ | |
+| `series[].invert` | ✅ | |
+| `color_threshold` (line/area/column) | ✅ | below-lowest → lowest colour (apex behaviour) |
+| `header_color_threshold` | ✅ | stepped (column) / interpolated (line) |
+| `stacked` | ✅ | columns share a stack; lines independent |
+| `series[].show.datalabels` | 🟡 | value labels (chartjs-plugin-datalabels); `total`/`percent` basic |
+| `series[].show.extremas` (true/time/min/max/min+time/max+time) | ✅ | markers + value (+time) labels |
+| `yaxis` (multiple, min/max, decimals, align_to, opposite, id) | ✅ | min/max: number / `~soft` / `\|abs\|` / auto |
+| `now` line (show/label/color) | ✅ | custom plugin |
+
+## Header
+
+| Key | Status | Notes |
+|---|---|---|
+| `header.show` / `title` | ✅ | |
+| `header.show_states` | ✅ | |
+| `header.colorize_states` | ✅ | + `header_color_threshold` |
+| `header.standard_format` | ✅ | |
+| `header.floating` | ✅ | |
+| `series[].show.in_header` (true/raw/before_now/after_now) | ✅ | |
+| `series[].show.name_in_header` / `null_in_header` / `zero_in_header` | ✅ | |
+
+## Interaction / extras
+
+| Key | Status | Notes |
+|---|---|---|
+| zoom / pan | ✅ | chartjs-plugin-zoom (native extra, not in apex) |
+| `brush` (overview selector chart) | ⬜ | Batch 3 |
+| `apex_config` passthrough | 🟡 | common keys translated (legend/tooltip/grid/axis/height); rest ignored |
+| `chartjs_options` | ✅ | native Chart.js options deep-merged |
+| generic `apex_config.annotations` | ➖ | ApexCharts-specific; use `now` / `color_threshold` |
+
+## Not planned (ApexCharts-specific)
+
+- Raw `apex_config` features with no Chart.js equivalent (sparkline chrome, specific toolbar).

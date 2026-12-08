@@ -14,14 +14,19 @@ import {
   Tooltip,
   Legend,
 } from 'chart.js';
+import { DoughnutController, PieController, ArcElement } from 'chart.js';
 import 'chartjs-adapter-moment';
 import moment from 'moment';
 import parseDuration from 'parse-duration';
 import zoomPlugin from 'chartjs-plugin-zoom';
+import DataLabels from 'chartjs-plugin-datalabels';
 
-Chart.register(zoomPlugin, LineController, BarController, LineElement, BarElement, PointElement, LinearScale, TimeScale, Filler, Tooltip, Legend);
+Chart.register(zoomPlugin, LineController, BarController, DoughnutController, PieController, LineElement, BarElement, ArcElement, PointElement, LinearScale, TimeScale, Filler, Tooltip, Legend);
+// datalabels is registered but opt-in: off unless a series enables show.datalabels.
+Chart.register(DataLabels);
+Chart.defaults.plugins.datalabels = { ...(Chart.defaults.plugins.datalabels || {}), display: false };
 
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const CARD = 'chartjs-card';
 
 const DEFAULT_COLORS = [
@@ -75,6 +80,72 @@ function duration(value, what) {
   const ms = parseDuration(String(value));
   if (ms === null || ms === undefined || Number.isNaN(ms)) throw new Error(`'${what}': bad duration '${value}'`);
   return ms;
+}
+
+// Config merge for config_templates: like mergeDeep but merges arrays index-wise
+// (so a template's series[0] merges into the card's series[0]), matching apexcharts-card.
+function mergeCfg(target, source) {
+  if (!isObj(target) || !isObj(source)) {
+    if (Array.isArray(target) && Array.isArray(source)) {
+      const out = target.slice();
+      source.forEach((v, i) => { out[i] = mergeCfg(out[i], v); });
+      return out;
+    }
+    return source === undefined ? target : source;
+  }
+  const out = { ...target };
+  for (const [k, v] of Object.entries(source)) out[k] = mergeCfg(out[k], v);
+  return out;
+}
+
+// Walk the HA DOM to the Lovelace controller, where config_templates live
+// (ll.config.chartjs_card_templates, or apexcharts_card_templates for drop-in configs).
+function getLovelace() {
+  let root = document.querySelector('home-assistant');
+  root = root && root.shadowRoot;
+  root = root && root.querySelector('home-assistant-main');
+  root = root && root.shadowRoot;
+  root = root && root.querySelector('app-drawer-layout partial-panel-resolver, ha-drawer partial-panel-resolver');
+  root = (root && root.shadowRoot) || root;
+  root = root && root.querySelector('ha-panel-lovelace');
+  root = root && root.shadowRoot;
+  root = root && root.querySelector('hui-root');
+  return root ? root.lovelace : null;
+}
+function mergeConfigTemplates(config) {
+  let tpls = config.config_templates;
+  if (!tpls) return config;
+  tpls = Array.isArray(tpls) ? tpls : [tpls];
+  const ll = getLovelace();
+  const store = ll?.config?.chartjs_card_templates || ll?.config?.apexcharts_card_templates;
+  let result = {};
+  for (const name of tpls) {
+    if (!store?.[name]) throw new Error(`${CARD}: config template '${name}' is missing from your Lovelace config`);
+    result = mergeCfg(result, mergeConfigTemplates(JSON.parse(JSON.stringify(store[name]))));
+  }
+  return mergeCfg(result, config);
+}
+
+// Interpolate between two colours (resolved to #rrggbb) by factor 0..1.
+function toHex(color, el) {
+  _ctx2d ||= document.createElement('canvas').getContext('2d');
+  _ctx2d.fillStyle = '#000';
+  _ctx2d.fillStyle = toRgba(color, el);
+  const v = _ctx2d.fillStyle;
+  if (v.startsWith('#')) return v;
+  const m = v.match(/(\d+(\.\d+)?)/g);
+  if (!m) return '#888888';
+  return '#' + [0, 1, 2].map((i) => Math.round(+m[i]).toString(16).padStart(2, '0')).join('');
+}
+function interpolateColor(a, b, factor, el) {
+  const ah = parseInt(toHex(a, el).slice(1), 16);
+  const bh = parseInt(toHex(b, el).slice(1), 16);
+  const ar = ah >> 16, ag = (ah >> 8) & 255, ab = ah & 255;
+  const br = bh >> 16, bg = (bh >> 8) & 255, bb = bh & 255;
+  const r = Math.round(ar + factor * (br - ar));
+  const g = Math.round(ag + factor * (bg - ag));
+  const bl = Math.round(ab + factor * (bb - ab));
+  return `#${((1 << 24) + (r << 16) + (g << 8) + bl).toString(16).slice(1)}`;
 }
 
 // Resolve CSS variables / named colours to an rgb() string the canvas understands.
@@ -203,6 +274,19 @@ class Series {
       if (v === null || t < from || t > end) continue;
       if (min === null || v < min) min = v;
       if (max === null || v > max) max = v;
+    }
+    return { min, max };
+  }
+
+  // Min/max point WITH its timestamp, for the `show.extremas` markers.
+  minMaxWithTimestamp(start, end) {
+    const h = this.points;
+    let min = [0, null];
+    let max = [0, null];
+    for (const [t, v] of h) {
+      if (v === null || t < start || t > end) continue;
+      if (min[1] === null || v < min[1]) min = [t, v];
+      if (max[1] === null || v > max[1]) max = [t, v];
     }
     return { min, max };
   }
@@ -453,6 +537,40 @@ const nowPlugin = {
   },
 };
 
+// ---------- extremas plugin: min/max markers + value labels per series (show.extremas) ----------
+const extremasPlugin = {
+  id: 'cgcExtremas',
+  afterDatasetsDraw(chart, _args, opts) {
+    const pts = opts?.points;
+    if (!pts || !pts.length) return;
+    const ctx = chart.ctx;
+    const { top, bottom, left, right } = chart.chartArea;
+    ctx.save();
+    ctx.font = '11px var(--ha-font-family-body, Roboto, sans-serif)';
+    ctx.textBaseline = 'middle';
+    for (const p of pts) {
+      const scale = chart.scales[p.yKey] || chart.scales.y;
+      const x = chart.scales.x.getPixelForValue(p.x);
+      const y = scale.getPixelForValue(p.y);
+      if (x < left || x > right || y < top || y > bottom) continue;
+      ctx.beginPath();
+      ctx.arc(x, y, 2.5, 0, 2 * Math.PI);
+      ctx.fillStyle = p.color;
+      ctx.fill();
+      const w = ctx.measureText(p.text).width + 8;
+      const above = p.isMax;
+      const bx = Math.min(Math.max(x - w / 2, left), right - w);
+      const by = above ? y - 20 : y + 6;
+      ctx.fillStyle = p.color;
+      ctx.fillRect(bx, by, w, 14);
+      ctx.fillStyle = p.textColor;
+      ctx.textAlign = 'left';
+      ctx.fillText(p.text, bx + 4, by + 7);
+    }
+    ctx.restore();
+  },
+};
+
 // ---------- the card ----------
 class ChartjsGraphCard extends HTMLElement {
   constructor() {
@@ -469,6 +587,7 @@ class ChartjsGraphCard extends HTMLElement {
 
   setConfig(config) {
     let c = JSON.parse(JSON.stringify(config));
+    if (c.config_templates) c = mergeConfigTemplates(c);
     if (c.entities && !c.series) c.series = c.entities;
     if (!Array.isArray(c.series) || !c.series.length) throw new Error(`${CARD}: 'series' is required`);
     if (c.all_series_config) c.series = c.series.map((s) => mergeDeep(JSON.parse(JSON.stringify(c.all_series_config)), s));
@@ -627,7 +746,8 @@ class ChartjsGraphCard extends HTMLElement {
       const v = this._headerState[i];
       if (!s.show.in_header || (!s.show.null_in_header && (v === null || v === undefined)) || (!s.show.zero_in_header && v === 0)) return;
       const d = document.createElement('div');
-      const color = c.header?.colorize_states ? `color:${toRgba(s.color, this)};` : '';
+      const hc = this._headerColor(s, v);
+      const color = hc ? `color:${hc};` : '';
       d.innerHTML = `<div class="value"><span class="state" style="${color}"></span> <span class="uom"></span></div>${s.show.name_in_header ? '<div class="name"></div>' : ''}`;
       d.querySelector('.state').textContent = v === 0 ? '0' : formatNumber(v, this._hass, s.float_precision) ?? 'N/A';
       d.querySelector('.uom').textContent = this._uom(i);
@@ -635,6 +755,28 @@ class ChartjsGraphCard extends HTMLElement {
       d.addEventListener('click', () => this._moreInfo(s.entity));
       el.appendChild(d);
     });
+  }
+
+  // Header state colour: base series colour when colorize_states, or interpolated/stepped
+  // by color_threshold when the series opts in via show.header_color_threshold (apex parity).
+  _headerColor(s, v) {
+    const c = this._config;
+    if (!c.header?.colorize_states) return '';
+    const th = s._thresholds;
+    if (s.show?.header_color_threshold && th && th.length && v !== null && v !== undefined) {
+      const idx = th.findIndex((t) => t.value > v);
+      let col;
+      if (idx < 0) col = th[th.length - 1].color || s.color;
+      else if (idx === 0) col = th[0].color || s.color;
+      else {
+        const prev = th[idx - 1];
+        const next = th[idx];
+        if (s.type === 'column') col = prev.color || s.color;
+        else col = interpolateColor(prev.color || s.color, next.color || s.color, (v - prev.value) / (next.value - prev.value), this);
+      }
+      return toRgba(col, this);
+    }
+    return toRgba(s.color, this);
   }
 
   _moreInfo(entityId) {
@@ -707,6 +849,7 @@ class ChartjsGraphCard extends HTMLElement {
     const scales = {
       x: {
         type: 'time',
+        stacked: !!c.stacked,
         grid: { display: false },
         border: { display: true, color: gridColor },
         ticks: {
@@ -752,6 +895,7 @@ class ChartjsGraphCard extends HTMLElement {
     this._yaxis.forEach((y, i) => {
       scales[y.key] = {
         type: 'linear',
+        stacked: !!c.stacked,
         position: y.opposite ? 'right' : 'left',
         display: y.show !== false,
         grid: { display: i === 0, color: gridColor, tickBorderDash: [3, 3], drawTicks: false },
@@ -841,14 +985,36 @@ class ChartjsGraphCard extends HTMLElement {
             color: toRgba(c.now?.color || 'var(--primary-color)', this),
             textColor: contrastText(toRgba(c.now?.color || 'var(--primary-color)', this)),
           },
+          cgcExtremas: { points: [] },
+          datalabels: { display: false },
         },
       },
       apexOpts,
       c.chartjs_options || {},
     );
     if (this._fixedHeight) this.shadowRoot.getElementById('graph').style.height = this._fixedHeight;
-    this._chart = new Chart(canvas, { type: 'line', data: { datasets }, options, plugins: [nowPlugin] });
+    this._chart = new Chart(canvas, { type: 'line', data: { datasets }, options, plugins: [nowPlugin, extremasPlugin] });
     this._scheduleUpdate(0, true);
+  }
+
+  // chartjs-plugin-datalabels config for a series (opt-in via show.datalabels).
+  _datalabels(s) {
+    if (!s.show?.datalabels) return { display: false };
+    const hass = this._hass;
+    return {
+      display: 'auto',
+      clamp: true,
+      anchor: 'end',
+      align: s.type === 'column' ? 'end' : 'top',
+      offset: 2,
+      color: toRgba('var(--primary-text-color)', this),
+      font: { size: 10, weight: 500 },
+      formatter: (value) => {
+        const v = value && typeof value === 'object' ? value.y : value;
+        if (v === null || v === undefined) return '';
+        return formatNumber(s.invert ? -v : v, hass, s.float_precision);
+      },
+    };
   }
 
   _dataset(s) {
@@ -863,6 +1029,7 @@ class ChartjsGraphCard extends HTMLElement {
       order: s.type === 'column' ? 2 : 1,
     };
     const th = s._thresholds;
+    const stacked = !!this._config.stacked;
     if (s.type === 'column') {
       return {
         ...base,
@@ -875,7 +1042,9 @@ class ChartjsGraphCard extends HTMLElement {
         borderSkipped: 'bottom',
         barPercentage: 1,
         categoryPercentage: 0.8,
-        grouped: false,
+        grouped: stacked,
+        stack: stacked ? s.stack_group || 'bars' : undefined,
+        datalabels: this._datalabels(s),
       };
     }
     const curve = s.curve || 'smooth';
@@ -894,6 +1063,8 @@ class ChartjsGraphCard extends HTMLElement {
       stepped: curve === 'stepline' ? 'before' : false,
       tension: curve === 'smooth' ? 0.4 : 0,
       cubicInterpolationMode: curve === 'monotoneCubic' ? 'monotone' : 'default',
+      stack: stacked ? `line${s.index}` : undefined,
+      datalabels: this._datalabels(s),
       segment: th
         ? {
             borderColor: (ctx) => toRgba(colorAt(th, ctxY(ctx.p1), s.color), this),
@@ -1025,6 +1196,36 @@ class ChartjsGraphCard extends HTMLElement {
         sc.min = y.minType === 'fixed' ? y.min : y.minType === 'auto' || mn === null ? undefined : applyMinMax(true, mn, y.min, y.minType);
         sc.max = y.maxType === 'fixed' ? y.max : y.maxType === 'auto' || mx === null ? undefined : applyMinMax(false, mx, y.max, y.maxType);
       });
+      // extremas (min/max markers per series)
+      const exPts = [];
+      if (inChart.some((s) => s.show.extremas)) {
+        const h12 = use12h(this._hass, c);
+        const lang = this._hass.locale?.language || this._hass.language || navigator.language;
+        const fmtTime = (t) => new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit', hour12: h12 }).format(new Date(t));
+        inChart.forEach((s) => {
+          const ex = s.show.extremas;
+          if (!ex) return;
+          const g = this._series[s.index];
+          if (!g) return;
+          const off = s._offset;
+          const shift = s._offset - s._timeDelta;
+          const mm = g.minMaxWithTimestamp(start.getTime() + off, end.getTime() + off);
+          const yIdx = s.yaxis_id ? this._yaxis.findIndex((y) => y.id === s.yaxis_id) : 0;
+          const yKey = this._yaxis[Math.max(yIdx, 0)].key;
+          const col = toRgba(s.color, this);
+          const tcol = contrastText(col);
+          const withTime = ex === 'time' || ex === 'min+time' || ex === 'max+time';
+          const mk = (pt, isMax) => ({
+            x: pt[0] - shift,
+            y: s.invert ? -pt[1] : pt[1],
+            yKey, color: col, textColor: tcol, isMax,
+            text: formatNumber(s.invert ? -pt[1] : pt[1], this._hass, s.float_precision) + (withTime ? ` · ${fmtTime(pt[0])}` : ''),
+          });
+          if (['min', 'min+time', true, 'time'].includes(ex) && mm.min[1] !== null) exPts.push(mk(mm.min, false));
+          if (['max', 'max+time', true, 'time'].includes(ex) && mm.max[1] !== null) exPts.push(mk(mm.max, true));
+        });
+      }
+      this._chart.options.plugins.cgcExtremas.points = exPts;
       this._chart.update('none');
       this._renderStates();
     } catch (e) {

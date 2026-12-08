@@ -1,0 +1,49 @@
+# Changelog
+
+All notable changes to `chartjs-card` are documented here.
+The format is based on [Keep a Changelog](https://keepachangelog.com/), and the project
+adheres to [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.4.0] - 2026-12-08
+
+Feature-parity batch 1 vs apexcharts-card (time-series features).
+
+### Added
+- `stacked`: columns share a stack (per `stack_group`); line/area series stay independent.
+- `series[].show.datalabels`: value labels on points/bars (chartjs-plugin-datalabels, MIT; opt-in, off by default).
+- `series[].show.extremas` (`true`/`time`/`min`/`max`/`min+time`/`max+time`): min/max markers with value (and optional time) labels.
+- `header_color_threshold`: header state colour follows `color_threshold` — stepped for columns, interpolated for lines.
+- `config_templates`: reusable config blocks from `chartjs_card_templates` (or `apexcharts_card_templates`) in the Lovelace config.
+
+### Changed
+- Registered Chart.js doughnut/pie controllers + arc element (groundwork for pie/donut in a later batch).
+
+## [0.3.0] - 2026-12-08
+
+### Added
+- `color_threshold` for line, area and column series (below the lowest threshold keeps the lowest colour, matching apexcharts-card).
+
+### Changed
+- Renamed from `chartjs-graph-card` to **`chartjs-card`** (custom element `custom:chartjs-card`, build `dist/chartjs-card.js`).
+
+## [0.2.2] - 2026-12-05
+
+### Fixed
+- Re-initialise the chart when Home Assistant switches between light and dark theme.
+
+## [0.2.1] - 2026-12-05
+
+### Changed
+- Rounded time-axis ticks (15 min / 30 min / 1 h / … / 1 day) instead of Chart.js' skipped minute ticks.
+
+## [0.2.0] - 2026-12-05
+
+### Added
+- Zoom and pan on the time axis (chartjs-plugin-zoom): drag-select, ctrl+wheel, pinch, shift+drag; reset button and double-click.
+
+## [0.1.1] - 2026-12-05
+
+### Added
+- Initial apexcharts-card-compatible time-series card on Chart.js 4.
