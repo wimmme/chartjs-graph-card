@@ -83,4 +83,10 @@ add({type:'custom:chartjs-card',chart_type:'donut',header:{show:true,title:'donu
 add({type:'custom:chartjs-card',chart_type:'radialBar',header:{show:true,title:'radialBar'},yaxis:[{min:0,max:100}],
  series:[{entity:'sensor.pv',name:'Zon',color:'#f1c40f',float_precision:0,data_generator:'return [[Date.now(),72]];'},
   {entity:'sensor.grid',name:'Batterij',color:'#2ecc71',float_precision:0,data_generator:'return [[Date.now(),45]];'}]});
+
+// 11) brush (main zoomed to selection; mini overview with draggable window)
+add({type:'custom:chartjs-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},brush:{selection_span:'8h'},
+ header:{show:true,title:'brush'},yaxis:[{decimals:2}],
+ series:[{entity:'sensor.entso',name:'Prijs',type:'area',color:'#1abc9c',float_precision:3,show:{in_chart:true,in_brush:true},
+   data_generator:'return entity.attributes.prices.map(e=>[new Date(e.time), e.price]);'}]});
 </script></body></html>

@@ -6,6 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-08
+
+Feature-parity batch 3 vs apexcharts-card (brush).
+
+### Added
+- `brush` with `selection_span` + `series[].show.in_brush`: a mini overview chart under the main chart with a draggable/resizable selection window that drives the main chart's x-range. The selection follows new data while parked at the end; the main chart's own zoom is disabled while a brush is active.
+
 ## [0.5.0] - 2026-12-08
 
 Feature-parity batch 2 vs apexcharts-card (chart types).

@@ -26,7 +26,7 @@ Chart.register(zoomPlugin, LineController, BarController, DoughnutController, Pi
 Chart.register(DataLabels);
 Chart.defaults.plugins.datalabels = { ...(Chart.defaults.plugins.datalabels || {}), display: false };
 
-const VERSION = '0.5.0';
+const VERSION = '0.6.0';
 const CARD = 'chartjs-card';
 
 const DEFAULT_COLORS = [
@@ -571,6 +571,30 @@ const extremasPlugin = {
   },
 };
 
+// ---------- brush selection overlay (drawn on the mini brush chart) ----------
+const brushSelectPlugin = {
+  id: 'cgcBrushSel',
+  afterDatasetsDraw(chart, _args, opts) {
+    if (!opts || opts.min == null || opts.max == null) return;
+    const xs = chart.scales.x;
+    const { top, bottom, left, right } = chart.chartArea;
+    const x1 = Math.max(left, Math.min(right, xs.getPixelForValue(opts.min)));
+    const x2 = Math.max(left, Math.min(right, xs.getPixelForValue(opts.max)));
+    const ctx = chart.ctx;
+    ctx.save();
+    ctx.fillStyle = 'rgba(127,127,127,0.38)';
+    ctx.fillRect(left, top, x1 - left, bottom - top);
+    ctx.fillRect(x2, top, right - x2, bottom - top);
+    ctx.strokeStyle = opts.color;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x1, top, Math.max(1, x2 - x1), bottom - top);
+    ctx.fillStyle = opts.color;
+    ctx.fillRect(x1 - 1, top, 2, bottom - top);
+    ctx.fillRect(x2 - 1, top, 2, bottom - top);
+    ctx.restore();
+  },
+};
+
 // ---------- the card ----------
 class ChartjsGraphCard extends HTMLElement {
   constructor() {
@@ -625,6 +649,10 @@ class ChartjsGraphCard extends HTMLElement {
       return { ...y, key: i === 0 ? 'y' : `y${i}`, min, minType, max, maxType };
     });
     this._circular = ['pie', 'donut', 'radialBar'].includes(c.chart_type);
+    this._hasBrush = !this._circular && c.series.some((s) => s.show?.in_brush);
+    this._brushSpan = c.brush?.selection_span ? duration(c.brush.selection_span, 'brush.selection_span') : 0;
+    this._brushSel = null;
+    this._brushAtEnd = true;
     this._config = c;
     this._series = c.series.map((s, i) => (s.entity ? new Series(i, s) : undefined));
     this._entities = [];
@@ -713,6 +741,8 @@ class ChartjsGraphCard extends HTMLElement {
         .value .uom { font-size: 1em; font-weight: 400; opacity: 0.8; }
         .name { font-size: 0.8em; font-weight: 300; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
         #graph { position: relative; min-height: 0; padding: 0 4px 4px; ${c.section_mode ? 'height: 100%;' : ''} }
+        #brush { position: relative; height: 64px; padding: 2px 4px 6px; }
+        #brush canvas { touch-action: none; cursor: ew-resize; }
         canvas { display: block; touch-action: pan-y; }
         #reset { display: none; position: absolute; top: 4px; right: 12px; z-index: 2; border: 1px solid var(--divider-color); border-radius: 12px;
           background: var(--card-background-color); color: var(--primary-text-color); font-size: 14px; line-height: 20px; padding: 0 8px; cursor: pointer; }
@@ -722,6 +752,7 @@ class ChartjsGraphCard extends HTMLElement {
         <div class="wrapper">
           ${showHeader ? `<div id="header" class="${h.floating ? 'floating' : ''}">${!h.standard_format && h.title ? `<div id="title"></div>` : ''}${h.show_states ? '<div id="states"></div>' : ''}</div>` : '<div></div>'}
           <div id="graph"><canvas></canvas><button id="reset" title="Zoom reset">⤺</button></div>
+          ${this._hasBrush ? '<div id="brush"><canvas></canvas></div>' : ''}
         </div>
       </ha-card>`;
     this.shadowRoot.getElementById('reset')?.addEventListener('click', () => this._resetZoom());
@@ -996,7 +1027,102 @@ class ChartjsGraphCard extends HTMLElement {
     );
     if (this._fixedHeight) this.shadowRoot.getElementById('graph').style.height = this._fixedHeight;
     this._chart = new Chart(canvas, { type: 'line', data: { datasets }, options, plugins: [nowPlugin, extremasPlugin] });
+    if (this._hasBrush) this._initBrush();
     this._scheduleUpdate(0, true);
+  }
+
+  // ----- brush: a mini overview chart with a draggable selection window -----
+  _initBrush() {
+    const bc = this.shadowRoot.querySelector('#brush canvas');
+    if (!bc) return;
+    const c = this._config;
+    const inBrush = c.series.filter((s) => s.show.in_brush);
+    const datasets = inBrush.map((s) => {
+      const color = toRgba(s.color, this);
+      return {
+        label: this._name(s.index),
+        data: [],
+        type: s.type === 'column' ? 'bar' : 'line',
+        borderColor: color,
+        backgroundColor: s.type === 'area' ? toRgba(color, this, 0.4) : color,
+        fill: s.type === 'area' ? 'origin' : false,
+        borderWidth: 1.5,
+        pointRadius: 0,
+        tension: 0.3,
+        barPercentage: 1,
+        categoryPercentage: 1,
+        grouped: false,
+      };
+    });
+    const options = {
+      animation: false,
+      responsive: true,
+      maintainAspectRatio: false,
+      parsing: false,
+      normalized: true,
+      events: [],
+      layout: { padding: { top: 2, bottom: 0, left: 0, right: 8 } },
+      scales: { x: { type: 'time', display: false, grid: { display: false } }, y: { display: false, grid: { display: false } } },
+      plugins: { legend: { display: false }, tooltip: { enabled: false }, cgcBrushSel: { color: toRgba('var(--primary-color)', this) } },
+    };
+    this._brushChart = new Chart(bc, { type: 'line', data: { datasets }, options, plugins: [brushSelectPlugin] });
+    this._attachBrushHandlers(bc);
+  }
+
+  _attachBrushHandlers(canvas) {
+    const EDGE = 8;
+    let mode = null; // 'move' | 'left' | 'right' | 'new'
+    let grabOff = 0;
+    const xScale = () => this._brushChart.scales.x;
+    const cssX = (clientX) => clientX - canvas.getBoundingClientRect().left;
+    const valAt = (clientX) => xScale().getValueForPixel(cssX(clientX));
+    const down = (e) => {
+      if (!this._brushSel || !this._brushBounds) return;
+      const px = cssX(e.clientX);
+      const x1 = xScale().getPixelForValue(this._brushSel.min);
+      const x2 = xScale().getPixelForValue(this._brushSel.max);
+      if (Math.abs(px - x1) <= EDGE) mode = 'left';
+      else if (Math.abs(px - x2) <= EDGE) mode = 'right';
+      else if (px > x1 && px < x2) { mode = 'move'; grabOff = valAt(e.clientX) - this._brushSel.min; }
+      else { mode = 'new'; const v = valAt(e.clientX); this._brushSel = { min: v, max: v }; }
+      canvas.setPointerCapture?.(e.pointerId);
+      e.preventDefault();
+    };
+    const move = (e) => {
+      if (!mode || !this._brushBounds) return;
+      const { start, end } = this._brushBounds;
+      const minW = 15 * 60 * 1000;
+      let v = Math.max(start, Math.min(end, valAt(e.clientX)));
+      let sel = this._brushSel;
+      if (mode === 'left') sel = { min: Math.min(v, sel.max - minW), max: sel.max };
+      else if (mode === 'right' || mode === 'new') sel = { min: sel.min, max: Math.max(v, sel.min + minW) };
+      else if (mode === 'move') {
+        let w = sel.max - sel.min;
+        let nmin = Math.max(start, Math.min(end - w, v - grabOff));
+        sel = { min: nmin, max: nmin + w };
+      }
+      this._brushSel = { min: Math.max(start, sel.min), max: Math.min(end, sel.max) };
+      this._brushAtEnd = end - this._brushSel.max < 1000;
+      this._applyBrush();
+    };
+    const up = (e) => { mode = null; canvas.releasePointerCapture?.(e.pointerId); };
+    canvas.addEventListener('pointerdown', down);
+    canvas.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    this._brushCleanup = () => { canvas.removeEventListener('pointerdown', down); canvas.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+  }
+
+  // Apply the current brush selection to the main chart's x-range.
+  _applyBrush() {
+    if (!this._chart || !this._brushSel) return;
+    this._chart.options.scales.x.min = this._brushSel.min;
+    this._chart.options.scales.x.max = this._brushSel.max;
+    this._chart.update('none');
+    if (this._brushChart) {
+      this._brushChart.options.plugins.cgcBrushSel.min = this._brushSel.min;
+      this._brushChart.options.plugins.cgcBrushSel.max = this._brushSel.max;
+      this._brushChart.update('none');
+    }
   }
 
   // chartjs-plugin-datalabels config for a series (opt-in via show.datalabels).
@@ -1220,7 +1346,7 @@ class ChartjsGraphCard extends HTMLElement {
   // Disable with `zoom: false`.
   _zoomOptions() {
     const c = this._config;
-    if (c.zoom === false) return { zoom: { wheel: { enabled: false }, pinch: { enabled: false }, drag: { enabled: false } }, pan: { enabled: false } };
+    if (c.zoom === false || this._hasBrush) return { zoom: { wheel: { enabled: false }, pinch: { enabled: false }, drag: { enabled: false } }, pan: { enabled: false } };
     const fine = window.matchMedia?.('(pointer: fine)').matches;
     const accent = toRgba('var(--primary-color)', this);
     const done = () => this._setZoomed(true);
@@ -1310,7 +1436,33 @@ class ChartjsGraphCard extends HTMLElement {
       let endX = end.getTime();
       const onlyGrouped = inChart.length > 0 && inChart.every((s) => s.group_by.func !== 'raw');
       if (onlyGrouped) endX -= Math.min(...inChart.map((s) => duration(s.group_by.duration, 'group_by.duration')));
-      if (!this._zoomed) {
+      if (this._hasBrush && this._brushChart) {
+        const bStart = start.getTime();
+        this._brushBounds = { start: bStart, end: endX };
+        const inBrush = c.series.filter((s) => s.show.in_brush);
+        inBrush.forEach((s, di) => {
+          const g = this._series[s.index];
+          if (!g) return;
+          const shift = s._offset - s._timeDelta;
+          let data = g.points.map(([t, v]) => [t - shift, v]);
+          if (s.invert) data = data.map(([t, v]) => [t, v === null ? null : -v]);
+          const ds = this._brushChart.data.datasets[di];
+          if (ds) ds.data = data.map(([x, y]) => ({ x, y }));
+        });
+        this._brushChart.options.scales.x.min = bStart;
+        this._brushChart.options.scales.x.max = endX;
+        const defW = this._brushSpan || (endX - bStart) / 4;
+        if (!this._brushSel) this._brushSel = { min: Math.max(bStart, endX - defW), max: endX };
+        else if (this._brushAtEnd) {
+          const w = this._brushSel.max - this._brushSel.min;
+          this._brushSel = { min: Math.max(bStart, endX - w), max: endX };
+        } else this._brushSel = { min: Math.max(bStart, this._brushSel.min), max: Math.min(endX, this._brushSel.max) };
+        this._chart.options.scales.x.min = this._brushSel.min;
+        this._chart.options.scales.x.max = this._brushSel.max;
+        this._brushChart.options.plugins.cgcBrushSel.min = this._brushSel.min;
+        this._brushChart.options.plugins.cgcBrushSel.max = this._brushSel.max;
+        this._brushChart.update('none');
+      } else if (!this._zoomed) {
         this._chart.options.scales.x.min = start.getTime();
         this._chart.options.scales.x.max = endX;
       }
@@ -1395,6 +1547,12 @@ class ChartjsGraphCard extends HTMLElement {
     if (this._chart) {
       this._chart.destroy();
       this._chart = undefined;
+    }
+    if (this._brushChart) {
+      this._brushCleanup?.();
+      this._brushCleanup = undefined;
+      this._brushChart.destroy();
+      this._brushChart = undefined;
     }
   }
 }

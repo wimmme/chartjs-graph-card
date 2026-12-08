@@ -71,7 +71,7 @@ Legend: ✅ done · 🟡 partial · ⬜ not yet · ➖ n/a (apex/ApexCharts-spec
 | Key | Status | Notes |
 |---|---|---|
 | zoom / pan | ✅ | chartjs-plugin-zoom (native extra, not in apex) |
-| `brush` (overview selector chart) | ⬜ | Batch 3 |
+| `brush` (overview selector chart) | ✅ | `brush.selection_span` + `show.in_brush`; draggable/resizable window drives main x-range, follows new data at end |
 | `apex_config` passthrough | 🟡 | common keys translated (legend/tooltip/grid/axis/height); rest ignored |
 | `chartjs_options` | ✅ | native Chart.js options deep-merged |
 | generic `apex_config.annotations` | ➖ | ApexCharts-specific; use `now` / `color_threshold` |
