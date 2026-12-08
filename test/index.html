@@ -2,10 +2,10 @@
 <style>body{background:#111;color:#e1e1e1;font-family:Roboto,sans-serif;width:520px;margin:20px;
 --primary-text-color:#e1e1e1;--secondary-text-color:#9b9b9b;--primary-color:#03a9f4;--accent-color:#ff9800;--divider-color:rgba(225,225,225,.12);--card-background-color:#1c1c1c}
 ha-card{display:block;background:#1c1c1c;border-radius:12px;margin-bottom:18px}</style>
-<script type="module" src="../dist/chartjs-card.js"></script></head><body>
+<script type="module" src="../dist/chartjs-graph-card.js"></script></head><body>
 <div id="host"></div>
 <script type="module">
-await customElements.whenDefined('chartjs-card');
+await customElements.whenDefined('chartjs-graph-card');
 const now=Date.now(), q=15*60e3, base=Math.floor(now/q)*q - 13*3600e3;
 const prices=[]; for(let i=0;i<48*4;i++){const t=base+i*q; prices.push({time:new Date(t).toISOString(), price:0.2+0.18*Math.sin(i/12)});}
 const hass={language:'nl',locale:{language:'nl',number_format:'language',time_format:'24'},
@@ -22,10 +22,10 @@ const hass={language:'nl',locale:{language:'nl',number_format:'language',time_fo
    return {};
  }};
 
-function add(cfg){const el=document.createElement('chartjs-card');el.setConfig(cfg);document.getElementById('host').appendChild(el);el.hass=hass;}
+function add(cfg){const el=document.createElement('chartjs-graph-card');el.setConfig(cfg);document.getElementById('host').appendChild(el);el.hass=hass;}
 
 // 1) data_generator reference card
-add({type:'custom:chartjs-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},now:{show:true,label:'Now'},
+add({type:'custom:chartjs-graph-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},now:{show:true,label:'Now'},
  header:{show:true,show_states:true,colorize_states:true,title:'ENTSO (data_generator)'},yaxis:[{decimals:2,min:'|-0.02|',max:'|+0.02|'}],
  series:[{entity:'sensor.entso',name:'Inkoop',type:'column',stroke_width:2,opacity:0.3,color:'#03b2cb',float_precision:3,show:{in_header:'before_now',legend_value:false},
    data_generator:'return entity.attributes.prices.map(e=>[new Date(e.time), e.price*1.019+0.150617]);'},
@@ -33,21 +33,21 @@ add({type:'custom:chartjs-card',graph_span:'36h',span:{start:'hour',offset:'-3h'
    data_generator:'return entity.attributes.prices.map(e=>[new Date(e.time), e.price-0.012965]);'}]});
 
 // 2) color_threshold on a COLUMN series (NordPool-style: green cheap, orange mid, red expensive)
-add({type:'custom:chartjs-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},now:{show:true},
+add({type:'custom:chartjs-graph-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},now:{show:true},
  header:{show:true,title:'color_threshold — column'},yaxis:[{decimals:2}],
  series:[{entity:'sensor.entso',name:'Prijs',type:'column',stroke_width:1,float_precision:3,
    color_threshold:[{value:0.10,color:'#2ecc71'},{value:0.28,color:'#f39c12'},{value:0.36,color:'#e74c3c'}],
    data_generator:'return entity.attributes.prices.map(e=>[new Date(e.time), e.price]);'}]});
 
 // 3) color_threshold on a LINE series (segment colouring)
-add({type:'custom:chartjs-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},now:{show:true},
+add({type:'custom:chartjs-graph-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},now:{show:true},
  header:{show:true,title:'color_threshold — line'},yaxis:[{decimals:2}],
  series:[{entity:'sensor.entso',name:'Prijs',type:'line',stroke_width:4,curve:'smooth',float_precision:3,
    color_threshold:[{value:0.10,color:'#2ecc71'},{value:0.28,color:'#f39c12'},{value:0.36,color:'#e74c3c'}],
    data_generator:'return entity.attributes.prices.map(e=>[new Date(e.time), e.price]);'}]});
 
 // 4) stacked columns (two series)
-add({type:'custom:chartjs-card',graph_span:'24h',stacked:true,now:{show:true},
+add({type:'custom:chartjs-graph-card',graph_span:'24h',stacked:true,now:{show:true},
  header:{show:true,title:'stacked columns'},yaxis:[{decimals:0}],
  series:[{entity:'sensor.pv',name:'PV',type:'column',color:'#2ecc71',float_precision:0,
    data_generator:'return entity.attributes&&[],Array.from({length:48},(_,i)=>[new Date(Date.now()-(47-i)*30*60e3), Math.max(0,1500*Math.sin(i/8))]);'},
@@ -55,20 +55,20 @@ add({type:'custom:chartjs-card',graph_span:'24h',stacked:true,now:{show:true},
    data_generator:'return Array.from({length:48},(_,i)=>[new Date(Date.now()-(47-i)*30*60e3), 400+300*Math.cos(i/6)]);'}]});
 
 // 5) datalabels on a sparse column series
-add({type:'custom:chartjs-card',graph_span:'12h',now:{show:true},
+add({type:'custom:chartjs-graph-card',graph_span:'12h',now:{show:true},
  header:{show:true,title:'datalabels'},yaxis:[{decimals:2}],
  series:[{entity:'sensor.entso',name:'Prijs',type:'column',color:'#3498db',float_precision:2,show:{datalabels:true},
    group_by:{duration:'1h',func:'max'},
    data_generator:'return entity.attributes.prices.map(e=>[new Date(e.time), e.price]);'}]});
 
 // 6) extremas (min+max markers with time) on a line
-add({type:'custom:chartjs-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},now:{show:true},
+add({type:'custom:chartjs-graph-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},now:{show:true},
  header:{show:true,title:'extremas (min+max+time)'},yaxis:[{decimals:2}],
  series:[{entity:'sensor.entso',name:'Prijs',type:'line',stroke_width:3,color:'#9b59b6',float_precision:3,show:{extremas:'time'},
    data_generator:'return entity.attributes.prices.map(e=>[new Date(e.time), e.price]);'}]});
 
 // 7) header_color_threshold (header state coloured by threshold; line → interpolated)
-add({type:'custom:chartjs-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},now:{show:true},
+add({type:'custom:chartjs-graph-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},now:{show:true},
  header:{show:true,show_states:true,colorize_states:true,title:'header_color_threshold'},yaxis:[{decimals:2}],
  series:[{entity:'sensor.entso',name:'Prijs',type:'line',stroke_width:3,color:'#888',float_precision:3,
    show:{in_header:'before_now',legend_value:false,header_color_threshold:true},
@@ -76,37 +76,37 @@ add({type:'custom:chartjs-card',graph_span:'36h',span:{start:'hour',offset:'-3h'
    data_generator:'return entity.attributes.prices.map(e=>[new Date(e.time), e.price]);'}]});
 
 // 8) pie
-add({type:'custom:chartjs-card',chart_type:'pie',header:{show:true,title:'pie'},
+add({type:'custom:chartjs-graph-card',chart_type:'pie',header:{show:true,title:'pie'},
  series:[{entity:'sensor.pv',name:'PV',color:'#2ecc71',float_precision:0,data_generator:'return [[Date.now(),40]];'},
   {entity:'sensor.grid',name:'Net',color:'#e67e22',float_precision:0,data_generator:'return [[Date.now(),30]];'},
   {entity:'sensor.entso',name:'Batterij',color:'#3498db',float_precision:0,data_generator:'return [[Date.now(),20]];'}]});
 
 // 9) donut with percent datalabels
-add({type:'custom:chartjs-card',chart_type:'donut',header:{show:true,title:'donut (percent)'},
+add({type:'custom:chartjs-graph-card',chart_type:'donut',header:{show:true,title:'donut (percent)'},
  series:[{entity:'sensor.pv',name:'PV',color:'#2ecc71',float_precision:0,show:{datalabels:'percent'},data_generator:'return [[Date.now(),40]];'},
   {entity:'sensor.grid',name:'Net',color:'#e67e22',float_precision:0,show:{datalabels:'percent'},data_generator:'return [[Date.now(),30]];'},
   {entity:'sensor.entso',name:'Batterij',color:'#3498db',float_precision:0,show:{datalabels:'percent'},data_generator:'return [[Date.now(),20]];'}]});
 
 // 10) radialBar (values as % of 0..100)
-add({type:'custom:chartjs-card',chart_type:'radialBar',header:{show:true,title:'radialBar'},yaxis:[{min:0,max:100}],
+add({type:'custom:chartjs-graph-card',chart_type:'radialBar',header:{show:true,title:'radialBar'},yaxis:[{min:0,max:100}],
  series:[{entity:'sensor.pv',name:'Zon',color:'#f1c40f',float_precision:0,data_generator:'return [[Date.now(),72]];'},
   {entity:'sensor.grid',name:'Batterij',color:'#2ecc71',float_precision:0,data_generator:'return [[Date.now(),45]];'}]});
 
 // 11) brush (main zoomed to selection; mini overview with draggable window)
-add({type:'custom:chartjs-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},brush:{selection_span:'8h'},
+add({type:'custom:chartjs-graph-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},brush:{selection_span:'8h'},
  header:{show:true,title:'brush'},yaxis:[{decimals:2}],
  series:[{entity:'sensor.entso',name:'Prijs',type:'area',color:'#1abc9c',float_precision:3,show:{in_chart:true,in_brush:true},
    data_generator:'return entity.attributes.prices.map(e=>[new Date(e.time), e.price]);'}]});
 
 // 12) scatter (points only) with color_threshold per point
-add({type:'custom:chartjs-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},now:{show:true},
+add({type:'custom:chartjs-graph-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},now:{show:true},
  header:{show:true,title:'scatter'},yaxis:[{decimals:2}],
  series:[{entity:'sensor.entso',name:'Prijs',type:'scatter',stroke_width:3,float_precision:3,
    color_threshold:[{value:0.10,color:'#2ecc71'},{value:0.28,color:'#f39c12'},{value:0.36,color:'#e74c3c'}],
    data_generator:'return entity.attributes.prices.filter((_,i)=>i%3===0).map(e=>[new Date(e.time), e.price]);'}]});
 
 // 13) header actions (navigate on tap) + as_duration
-add({type:'custom:chartjs-card',graph_span:'6h',
+add({type:'custom:chartjs-graph-card',graph_span:'6h',
  header:{show:true,show_states:true,colorize_states:true,title:'header actions'},
  series:[{entity:'sensor.pv',name:'Looptijd',show:{in_chart:true,in_header:true,as_duration:'minute'},data_generator:'return [[Date.now(),1200]];'},
   {entity:'sensor.entso',name:'Prijs',float_precision:3,show:{in_chart:true,in_header:true},
@@ -114,52 +114,52 @@ add({type:'custom:chartjs-card',graph_span:'6h',
    data_generator:'return entity.attributes.prices.map(e=>[new Date(e.time), e.price]);'}]});
 
 // 14) statistics min/max band (Fase C)
-add({type:'custom:chartjs-card',graph_span:'24h',
+add({type:'custom:chartjs-graph-card',graph_span:'24h',
  header:{show:true,show_states:true,title:'statistics min/max band'},yaxis:[{decimals:1}],
  series:[{entity:'sensor.temp',name:'Temp',color:'#e67e22',float_precision:1,
    statistics:{type:'mean',period:'hour'},show:{in_chart:true,band:true}}]});
 
 // 15) cosmetic keys: show.loading + last_updated + version, and locale override (en)
-add({type:'custom:chartjs-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},now:{show:true},locale:'en',
+add({type:'custom:chartjs-graph-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},now:{show:true},locale:'en',
  show:{loading:true,last_updated:true,version:true},
  header:{show:true,title:'cosmetic keys + locale=en'},yaxis:[{decimals:2}],
  series:[{entity:'sensor.entso',name:'Price',type:'line',stroke_width:3,color:'#03b2cb',float_precision:3,show:{extremas:'time'},
    data_generator:'return entity.attributes.prices.map(e=>[new Date(e.time), e.price]);'}]});
 
 // 16) decimation (LTTB) on a dense raw line (~3000 points downsampled)
-add({type:'custom:chartjs-card',graph_span:'24h',decimation:{algorithm:'lttb',samples:120},now:{show:true},
+add({type:'custom:chartjs-graph-card',graph_span:'24h',decimation:{algorithm:'lttb',samples:120},now:{show:true},
  header:{show:true,title:'decimation (lttb, 3000 pts)'},yaxis:[{decimals:2}],
  series:[{entity:'sensor.pv',name:'Noisy',type:'line',stroke_width:1,color:'#1abc9c',float_precision:2,curve:'straight',group_by:{duration:'1h',func:'raw'},
    data_generator:'return Array.from({length:3000},(_,i)=>[new Date(Date.now()-(3000-i)*28800),50+30*Math.sin(i/40)+10*Math.sin(i/3)]);'}]});
 
 // 17) annotations: threshold line + comfort zone + vertical marker
-add({type:'custom:chartjs-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},
+add({type:'custom:chartjs-graph-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},
  header:{show:true,title:'annotations (line + zone)'},yaxis:[{decimals:2,min:0,max:0.5}],
  annotations:[{y_min:0.10,y_max:0.28,color:'#2ecc71',opacity:0.12},{y:0.36,color:'#e74c3c',label:'Duur',dash:true},{x:Date.now(),color:'#03a9f4',label:'Nu'}],
  series:[{entity:'sensor.entso',name:'Prijs',type:'line',stroke_width:3,color:'#9b59b6',float_precision:3,
    data_generator:'return entity.attributes.prices.map(e=>[new Date(e.time), e.price]);'}]});
 
 // 18) logarithmic y-axis (values over several orders of magnitude)
-add({type:'custom:chartjs-card',graph_span:'24h',
+add({type:'custom:chartjs-graph-card',graph_span:'24h',
  header:{show:true,title:'logarithmic y-axis'},yaxis:[{logarithmic:true,decimals:0}],
  series:[{entity:'sensor.pv',name:'Log',type:'line',stroke_width:2,color:'#f39c12',float_precision:0,curve:'straight',group_by:{duration:'1h',func:'raw'},
    data_generator:'return Array.from({length:48},(_,i)=>[new Date(Date.now()-(47-i)*30*60e3), Math.pow(10, 1+3*Math.abs(Math.sin(i/8)))]);'}]});
 
 // 19) gradient area fill
-add({type:'custom:chartjs-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},now:{show:true},
+add({type:'custom:chartjs-graph-card',graph_span:'36h',span:{start:'hour',offset:'-3h'},now:{show:true},
  header:{show:true,title:'gradient area fill'},yaxis:[{decimals:2}],
  series:[{entity:'sensor.entso',name:'Prijs',type:'area',gradient:true,stroke_width:3,color:'#3498db',float_precision:3,
    data_generator:'return entity.attributes.prices.map(e=>[new Date(e.time), e.price]);'}]});
 
 // 20) radar
-add({type:'custom:chartjs-card',chart_type:'radar',header:{show:true,title:'radar'},yaxis:[{decimals:0}],
+add({type:'custom:chartjs-graph-card',chart_type:'radar',header:{show:true,title:'radar'},yaxis:[{decimals:0}],
  series:[{entity:'sensor.pv',name:'PV',color:'#2ecc71',float_precision:0,data_generator:'return [[Date.now(),70]];'},
   {entity:'sensor.grid',name:'Net',color:'#e67e22',float_precision:0,data_generator:'return [[Date.now(),45]];'},
   {entity:'sensor.entso',name:'Batterij',color:'#3498db',float_precision:0,data_generator:'return [[Date.now(),85]];'},
   {entity:'sensor.temp',name:'Temp',color:'#9b59b6',float_precision:0,data_generator:'return [[Date.now(),60]];'}]});
 
 // 21) polarArea
-add({type:'custom:chartjs-card',chart_type:'polarArea',header:{show:true,title:'polarArea'},yaxis:[{decimals:0}],
+add({type:'custom:chartjs-graph-card',chart_type:'polarArea',header:{show:true,title:'polarArea'},yaxis:[{decimals:0}],
  series:[{entity:'sensor.pv',name:'PV',color:'#2ecc71',float_precision:0,data_generator:'return [[Date.now(),70]];'},
   {entity:'sensor.grid',name:'Net',color:'#e67e22',float_precision:0,data_generator:'return [[Date.now(),45]];'},
   {entity:'sensor.entso',name:'Batterij',color:'#3498db',float_precision:0,data_generator:'return [[Date.now(),85]];'}]});

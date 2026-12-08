@@ -1,10 +1,25 @@
 # Changelog
 
-All notable changes to `chartjs-card` are documented here.
+All notable changes to `chartjs-graph-card` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and the project
 adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [1.0.0] - 2026-12-08
+
+First public release.
+
+### Changed
+- **Renamed the card to `chartjs-graph-card`** (custom element `custom:chartjs-graph-card`,
+  build `dist/chartjs-graph-card.js`). The short name `chartjs-card` is already taken by an
+  existing Home Assistant card, which would collide on the custom-element name; `chartjs-graph-card`
+  was this project's original working name. **Migration:** change
+  `type: custom:chartjs-card` → `type: custom:chartjs-graph-card` and point the dashboard resource
+  at the new file. The Lovelace `config_templates` store key is now
+  `chartjs_graph_card_templates` (the `apexcharts_card_templates` fallback still works).
+- Tagged `1.0.0`: full 1:1 apexcharts-card parity plus the native Chart.js extras, verified against
+  real apex configs on a live Home Assistant install.
 
 ## [0.12.0] - 2026-12-08
 

@@ -1,4 +1,4 @@
-# chartjs-card
+# chartjs-graph-card
 
 A [Home Assistant](https://www.home-assistant.io/) Lovelace custom card for graphing
 entity history, built on **[Chart.js 4](https://www.chartjs.org/)** (MIT).
@@ -11,7 +11,7 @@ configuration schema is the same, so in most cases you only change the card type
 # before
 type: custom:apexcharts-card
 # after
-type: custom:chartjs-card
+type: custom:chartjs-graph-card
 ```
 
 Everything else about your existing `apexcharts-card` configuration keeps working. See
@@ -66,18 +66,18 @@ copied `apexcharts-card` config renders identically until you add them.
 
 ## Installation (manual)
 
-1. Copy `dist/chartjs-card.js` to `config/www/chartjs-card/chartjs-card.js`.
+1. Copy `dist/chartjs-graph-card.js` to `config/www/chartjs-graph-card/chartjs-graph-card.js`.
 2. Add a dashboard resource (Settings → Dashboards → ⋮ → Resources):
-   - URL: `/local/chartjs-card/chartjs-card.js`
+   - URL: `/local/chartjs-graph-card/chartjs-graph-card.js`
    - Type: JavaScript Module
-3. Add a card with `type: custom:chartjs-card`.
+3. Add a card with `type: custom:chartjs-graph-card`.
 
 (HACS / Marketplace distribution is planned for a later release.)
 
 ## Example
 
 ```yaml
-type: custom:chartjs-card
+type: custom:chartjs-graph-card
 header:
   show: true
   title: Electricity price
@@ -101,7 +101,7 @@ now:
 
 ```bash
 npm install
-npm run build      # bundles src/card.js -> dist/chartjs-card.js (esbuild)
+npm run build      # bundles src/card.js -> dist/chartjs-graph-card.js (esbuild)
 ```
 
 Open `test/index.html` (served over http) for a standalone render harness with mock

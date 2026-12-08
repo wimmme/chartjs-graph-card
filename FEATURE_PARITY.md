@@ -1,6 +1,6 @@
 # Feature parity vs apexcharts-card
 
-Matrix of `apexcharts-card` configuration keys and their status in `chartjs-card`.
+Matrix of `apexcharts-card` configuration keys and their status in `chartjs-graph-card`.
 A feature is ✅ only when implemented **and** verified (local render harness or ha-test).
 
 Legend: ✅ done · 🟡 partial · ⏸️ deferred (low priority) · ⬜ not yet · ➖ n/a (apex/ApexCharts-specific, no 1:1 need)
@@ -22,7 +22,7 @@ Legend: ✅ done · 🟡 partial · ⏸️ deferred (low priority) · ⬜ not ye
 | `series[].fill_raw` | ✅ | |
 | `update_interval` / `update_delay` | ✅ | |
 | `all_series_config` | ✅ | |
-| `config_templates` | 🟡 | implemented (`chartjs_card_templates` or `apexcharts_card_templates` in Lovelace config); verify on ha-test |
+| `config_templates` | 🟡 | implemented (`chartjs_graph_card_templates` or `apexcharts_card_templates` in Lovelace config); verify on ha-test |
 | `cache` | ✅ | default on (apex parity); state history persisted to `localStorage`, primes on reload + delta-fetches. Statistics / `data_generator` never cached (apex scope). Best-effort; `cache: false` disables |
 | server timezone | ✅ | honours HA profile "server time" (`hass.locale.time_zone==='server'`): shifts axis/tooltip/now/extremas/data to the server's wall-clock via Intl (no moment-timezone dep) |
 

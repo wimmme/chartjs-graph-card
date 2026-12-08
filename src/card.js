@@ -1,6 +1,6 @@
-// chartjs-card — Home Assistant time-series card on Chart.js (MIT).
+// chartjs-graph-card — Home Assistant time-series card on Chart.js (MIT).
 // Reads the apexcharts-card configuration schema, so an existing card only needs
-// `type: custom:chartjs-card`. Native Chart.js options go in `chartjs_options`.
+// `type: custom:chartjs-graph-card`. Native Chart.js options go in `chartjs_options`.
 import {
   Chart,
   LineController,
@@ -32,8 +32,8 @@ Chart.register(
 Chart.register(DataLabels);
 Chart.defaults.plugins.datalabels = { ...(Chart.defaults.plugins.datalabels || {}), display: false };
 
-const VERSION = '0.12.0';
-const CARD = 'chartjs-card';
+const VERSION = '1.0.0';
+const CARD = 'chartjs-graph-card';
 
 const DEFAULT_COLORS = [
   'var(--accent-color)', '#3498db', '#e74c3c', '#9b59b6', '#f1c40f', '#2ecc71',
@@ -105,7 +105,7 @@ function mergeCfg(target, source) {
 }
 
 // Walk the HA DOM to the Lovelace controller, where config_templates live
-// (ll.config.chartjs_card_templates, or apexcharts_card_templates for drop-in configs).
+// (ll.config.chartjs_graph_card_templates, or apexcharts_card_templates for drop-in configs).
 function getLovelace() {
   let root = document.querySelector('home-assistant');
   root = root && root.shadowRoot;
@@ -123,7 +123,7 @@ function mergeConfigTemplates(config) {
   if (!tpls) return config;
   tpls = Array.isArray(tpls) ? tpls : [tpls];
   const ll = getLovelace();
-  const store = ll?.config?.chartjs_card_templates || ll?.config?.apexcharts_card_templates;
+  const store = ll?.config?.chartjs_graph_card_templates || ll?.config?.apexcharts_card_templates;
   let result = {};
   for (const name of tpls) {
     if (!store?.[name]) throw new Error(`${CARD}: config template '${name}' is missing from your Lovelace config`);
@@ -298,7 +298,7 @@ function serverTzShift(hass) {
 // Persist a series' fetched raw history so that after a page reload the card primes from storage
 // and only fetches the delta since `lastEnd`, instead of the whole span. Best-effort: any storage
 // error (unavailable, quota) is swallowed and the card keeps working from memory.
-const CACHE_PREFIX = 'chartjs-card.cache.v1';
+const CACHE_PREFIX = 'chartjs-graph-card.cache.v1';
 function hashStr(s) {
   let h = 0;
   for (let i = 0; i < s.length; i += 1) h = (h * 31 + s.charCodeAt(i)) | 0;
@@ -2030,7 +2030,7 @@ window.customCards = window.customCards || [];
 if (!window.customCards.some((c) => c.type === CARD)) {
   window.customCards.push({
     type: CARD,
-    name: 'Chart.js Card',
+    name: 'Chart.js Graph Card',
     description: 'Time-series graphs on Chart.js (MIT). Drop-in successor to apexcharts-card.',
     preview: false,
   });
