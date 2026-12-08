@@ -6,6 +6,23 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-08
+
+Config-compatibility audit vs apexcharts-card — closing the remaining 1:1 gaps.
+
+### Added
+- `series[].header_actions` and `header.title_actions`: tap / hold / double_tap actions
+  (`more-info`, `navigate`, `url`, `toggle`, `call-service`, `fire-dom-event`), with
+  `header.disable_actions` honoured. Tapping a header state still defaults to `more-info`.
+- `series[].show.as_duration`: header value pretty-printed as a duration (e.g. `20h`, `1d 2h 30m`).
+- `experimental.hidden_by_default`: global default for `series[].show.hidden_by_default`.
+
+### Notes
+- Audit result: no `setConfig` crash on any valid apexcharts-card config (all duration strings
+  and y-axis `min`/`max` forms parse; unknown keys are ignored). Remaining non-matches are
+  cosmetic only: `show.loading` / `show.last_updated` / `show.version` and the top-level `locale`
+  override (date labels follow the HA language). See FEATURE_PARITY.md.
+
 ## [0.8.0] - 2026-12-08
 
 ### Added

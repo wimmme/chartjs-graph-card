@@ -96,4 +96,12 @@ add({type:'custom:chartjs-card',graph_span:'36h',span:{start:'hour',offset:'-3h'
  series:[{entity:'sensor.entso',name:'Prijs',type:'scatter',stroke_width:3,float_precision:3,
    color_threshold:[{value:0.10,color:'#2ecc71'},{value:0.28,color:'#f39c12'},{value:0.36,color:'#e74c3c'}],
    data_generator:'return entity.attributes.prices.filter((_,i)=>i%3===0).map(e=>[new Date(e.time), e.price]);'}]});
+
+// 13) header actions (navigate on tap) + as_duration
+add({type:'custom:chartjs-card',graph_span:'6h',
+ header:{show:true,show_states:true,colorize_states:true,title:'header actions'},
+ series:[{entity:'sensor.pv',name:'Looptijd',show:{in_chart:true,in_header:true,as_duration:'minute'},data_generator:'return [[Date.now(),1200]];'},
+  {entity:'sensor.entso',name:'Prijs',float_precision:3,show:{in_chart:true,in_header:true},
+   header_actions:{tap_action:{action:'navigate',navigation_path:'/lovelace/test'}},
+   data_generator:'return entity.attributes.prices.map(e=>[new Date(e.time), e.price]);'}]});
 </script></body></html>

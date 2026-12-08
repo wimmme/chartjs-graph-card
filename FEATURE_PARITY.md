@@ -65,6 +65,11 @@ Legend: ✅ done · 🟡 partial · ⏸️ deferred (low priority) · ⬜ not ye
 | `header.floating` | ✅ | |
 | `series[].show.in_header` (true/raw/before_now/after_now) | ✅ | |
 | `series[].show.name_in_header` / `null_in_header` / `zero_in_header` | ✅ | |
+| `series[].show.as_duration` | ✅ | header value pretty-printed as a duration |
+| `series[].header_actions` / `header.title_actions` | ✅ | tap/hold/double_tap → more-info/navigate/url/toggle/call-service/fire-dom-event; `header.disable_actions` honoured |
+| `experimental.hidden_by_default` | ✅ | global default for `series[].show.hidden_by_default` |
+| `show.loading` / `show.last_updated` / `show.version` | ⏸️ | card chrome, cosmetic — not rendered |
+| top-level `locale` | ➖ | date labels use the HA language instead |
 
 ## Interaction / extras
 

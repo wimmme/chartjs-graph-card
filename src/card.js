@@ -26,7 +26,7 @@ Chart.register(zoomPlugin, LineController, BarController, DoughnutController, Pi
 Chart.register(DataLabels);
 Chart.defaults.plugins.datalabels = { ...(Chart.defaults.plugins.datalabels || {}), display: false };
 
-const VERSION = '0.8.0';
+const VERSION = '0.9.0';
 const CARD = 'chartjs-card';
 
 const DEFAULT_COLORS = [
@@ -222,6 +222,26 @@ function apexTicks(scale) {
   const { min, max } = scale;
   const n = 4;
   scale.ticks = Array.from({ length: n + 1 }, (_, i) => ({ value: min + ((max - min) * i) / n }));
+}
+// Pretty-print a numeric value interpreted as a quantity of `unit` time (show.as_duration).
+function prettyDuration(value, unit) {
+  const mult = { millisecond: 1, second: 1000, minute: 60000, hour: 3600000, day: 86400000, week: 604800000, month: 2592000000, year: 31536000000 };
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 'N/A';
+  let ms = Math.abs(n) * (mult[unit] || 1);
+  const sign = n < 0 ? '-' : '';
+  const d = Math.floor(ms / 86400000); ms %= 86400000;
+  const h = Math.floor(ms / 3600000); ms %= 3600000;
+  const m = Math.floor(ms / 60000); ms %= 60000;
+  const s = Math.floor(ms / 1000);
+  const comps = [[d, 'd'], [h, 'h'], [m, 'm'], [s, 's']];
+  let first = -1;
+  let last = -1;
+  comps.forEach(([val], i) => { if (val > 0) { if (first < 0) first = i; last = i; } });
+  if (first < 0) return `${sign}0s`;
+  const parts = [];
+  for (let i = first; i <= last && parts.length < 3; i += 1) parts.push(comps[i][0] + comps[i][1]);
+  return sign + parts.join(' ');
 }
 function use12h(hass, config) {
   if (config.hours_12 !== undefined) return config.hours_12;
@@ -658,6 +678,7 @@ class ChartjsGraphCard extends HTMLElement {
       s.show = {
         in_legend: true, legend_value: true, in_header: true, in_chart: true,
         name_in_header: true, null_in_header: true, zero_in_header: true, offset_in_name: true,
+        hidden_by_default: !!c.experimental?.hidden_by_default,
         ...(s.show || {}),
       };
       s._offset = s.offset ? duration(s.offset, `series[${i}].offset`) : 0;
@@ -787,7 +808,10 @@ class ChartjsGraphCard extends HTMLElement {
     this.shadowRoot.querySelector('canvas')?.addEventListener('dblclick', () => this._resetZoom());
     this._zoomed = false;
     const t = this.shadowRoot.getElementById('title');
-    if (t) t.textContent = h.title;
+    if (t) {
+      t.textContent = h.title;
+      this._bindActions(t, h.title_actions, undefined);
+    }
   }
 
   _renderWarning(missing) {
@@ -809,10 +833,12 @@ class ChartjsGraphCard extends HTMLElement {
       const hc = this._headerColor(s, v);
       const color = hc ? `color:${hc};` : '';
       d.innerHTML = `<div class="value"><span class="state" style="${color}"></span> <span class="uom"></span></div>${s.show.name_in_header ? '<div class="name"></div>' : ''}`;
-      d.querySelector('.state').textContent = v === 0 ? '0' : formatNumber(v, this._hass, s.float_precision) ?? 'N/A';
-      d.querySelector('.uom').textContent = this._uom(i);
+      d.querySelector('.state').textContent = s.show.as_duration
+        ? prettyDuration(v, s.show.as_duration)
+        : v === 0 ? '0' : formatNumber(v, this._hass, s.float_precision) ?? 'N/A';
+      d.querySelector('.uom').textContent = s.show.as_duration ? '' : this._uom(i);
       if (s.show.name_in_header) d.querySelector('.name').textContent = this._name(i);
-      d.addEventListener('click', () => this._moreInfo(s.entity));
+      this._bindActions(d, s.header_actions, s.entity);
       el.appendChild(d);
     });
   }
@@ -843,6 +869,73 @@ class ChartjsGraphCard extends HTMLElement {
     const e = new Event('hass-more-info', { bubbles: true, composed: true });
     e.detail = { entityId };
     this.dispatchEvent(e);
+  }
+
+  // Run a Home Assistant action config (header_actions / title_actions). Mirrors HA's action set.
+  _handleAction(cfg, entity) {
+    if (!cfg || cfg.action === 'none') return;
+    const hass = this._hass;
+    switch (cfg.action) {
+      case 'navigate':
+        if (cfg.navigation_path) {
+          history.pushState(null, '', cfg.navigation_path);
+          this.dispatchEvent(new Event('location-changed', { bubbles: true, composed: true }));
+        }
+        break;
+      case 'url':
+        if (cfg.url_path) window.open(cfg.url_path);
+        break;
+      case 'toggle':
+        if (cfg.entity || entity) hass?.callService('homeassistant', 'toggle', { entity_id: cfg.entity || entity });
+        break;
+      case 'call-service':
+      case 'perform-action': {
+        const svc = cfg.service || cfg.perform_action;
+        if (!svc || !svc.includes('.')) break;
+        const [dom, service] = svc.split('.');
+        hass?.callService(dom, service, cfg.service_data || cfg.data || {}, cfg.target);
+        break;
+      }
+      case 'fire-dom-event': {
+        const e = new Event('ll-custom', { bubbles: true, composed: true });
+        e.detail = cfg;
+        this.dispatchEvent(e);
+        break;
+      }
+      case 'more-info':
+      default:
+        if (cfg.entity || entity) this._moreInfo(cfg.entity || entity);
+    }
+  }
+
+  // Wire tap / hold / double_tap handlers onto an element (default tap = more-info of the entity).
+  _bindActions(el, actions, fallbackEntity) {
+    if (this._config.header?.disable_actions) return;
+    const ent = actions?.entity || fallbackEntity;
+    const tap = actions?.tap_action || (ent ? { action: 'more-info' } : null);
+    const hold = actions?.hold_action;
+    const dbl = actions?.double_tap_action;
+    if (!tap && !hold && !dbl) return;
+    el.style.cursor = 'pointer';
+    let holdTimer = null;
+    let held = false;
+    let clicks = 0;
+    let clickTimer = null;
+    const clearHold = () => { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } };
+    el.addEventListener('pointerdown', () => {
+      held = false;
+      if (hold) holdTimer = setTimeout(() => { held = true; this._handleAction(hold, ent); }, 500);
+    });
+    el.addEventListener('pointerup', clearHold);
+    el.addEventListener('pointerleave', clearHold);
+    el.addEventListener('click', () => {
+      if (held) { held = false; return; }
+      if (dbl) {
+        clicks += 1;
+        if (clicks === 1) clickTimer = setTimeout(() => { clicks = 0; if (tap) this._handleAction(tap, ent); }, 250);
+        else { clearTimeout(clickTimer); clicks = 0; this._handleAction(dbl, ent); }
+      } else if (tap) this._handleAction(tap, ent);
+    });
   }
 
   _name(i) {
