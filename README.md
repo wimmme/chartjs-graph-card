@@ -127,6 +127,7 @@ now:
 ```bash
 npm install
 npm run build      # bundles src/card.js -> dist/chartjs-graph-card.js (esbuild)
+npm test           # renders the test pages in headless Chrome and checks every card
 ```
 
 Open `test/index.html` (served over http) for a standalone render harness with mock

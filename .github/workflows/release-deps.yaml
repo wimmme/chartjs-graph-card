@@ -1,0 +1,70 @@
+# Publishes a patch release after a Dependabot update of a runtime dependency is merged.
+# Card changes, major updates and everything else are released by hand.
+name: Release dependency updates
+
+on:
+  push:
+    branches: [main]
+    paths: [package-lock.json]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and test only, do not publish"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency: release-deps
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check that the push is a merged Dependabot pull request
+        id: source
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            authors=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[].user.login')
+            if grep -qxF 'dependabot[bot]' <<< "$authors"; then echo "ok=true" >> "$GITHUB_OUTPUT"; fi
+          fi
+      - uses: actions/checkout@v7
+        if: steps.source.outputs.ok
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        if: steps.source.outputs.ok
+        with:
+          node-version: 24
+      - name: Bump version and changelog
+        id: bump
+        if: steps.source.outputs.ok
+        run: node scripts/release-deps.mjs "$RUNNER_TEMP/notes.md" >> "$GITHUB_OUTPUT"
+      - name: Build and test
+        if: steps.bump.outputs.version
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          npm test
+          git diff --stat
+          cat "$RUNNER_TEMP/notes.md"
+      - name: Commit, tag and release
+        if: steps.bump.outputs.version && !inputs.dry_run
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Release v$VERSION: dependency updates"
+          git tag -a "v$VERSION" -m "v$VERSION: dependency updates"
+          git push --atomic origin main "v$VERSION"
+          gh release create "v$VERSION" dist/chartjs-graph-card.js --verify-tag \
+            --title "v$VERSION: dependency updates" --notes-file "$RUNNER_TEMP/notes.md"
