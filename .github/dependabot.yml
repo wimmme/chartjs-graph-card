@@ -1,0 +1,24 @@
+# dist/ is committed and is what HACS serves. Dependabot only updates
+# package.json and package-lock.json, so after merging an npm update:
+# run `npm install && npm run build`, test the card, commit dist/ and release.
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "07:00"
+      timezone: "Europe/Brussels"
+    # One PR for all minor and patch updates; each major update gets its own PR.
+    groups:
+      npm-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+      timezone: "Europe/Brussels"
