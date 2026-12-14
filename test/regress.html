@@ -1,0 +1,97 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>body{background:#111;color:#e1e1e1;width:520px;margin:20px}ha-card{display:block;background:#1c1c1c}</style></head><body>
+<div id="host"></div>
+<script>window.testsRunning = true;</script>
+<script type="module">
+// Regression tests for the history cache and for escaping of configured colours.
+// Failures go to console.error, which test/smoke.mjs reports. The mock recorder holds one
+// point every 10 minutes, up to the (mocked) current time.
+localStorage.clear();
+localStorage.setItem('chartjs-graph-card.cache.v1:sensor.old|', '{}');
+await import('../dist/chartjs-graph-card.js');
+const H = 3600e3, STEP = 600e3, realNow = Date.now;
+let skew = 0;
+Date.now = () => realNow() + skew;
+const valueAt = (t) => Math.round(t / STEP) % 1000;
+let calls = [];
+const state = (id) => ({ entity_id: id, state: '1', attributes: { unit_of_measurement: 'W', friendly_name: id } });
+const hass = (...ids) => ({
+  language: 'en', locale: { language: 'en' }, states: Object.fromEntries(ids.map((id) => [id, state(id)])),
+  callWS: async (msg) => {
+    if (msg.type !== 'history/history_during_period') return {};
+    const from = Date.parse(msg.start_time), to = Math.min(Date.parse(msg.end_time), Date.now());
+    calls.push({ from, to });
+    if (Date.now() - to < H) await sleep(30); // recent ranges answer last
+    const rows = [];
+    for (let t = Math.ceil(from / STEP) * STEP; t <= to; t += STEP) rows.push({ s: String(valueAt(t)), lu: t / 1000 });
+    return { [msg.entity_ids[0]]: rows };
+  },
+});
+const check = (name, ok, detail = '') => {
+  if (ok) console.log(`ok ${name}`); else console.error(`${name} ${detail}`);
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function render(cfg, h) {
+  const el = document.createElement('chartjs-graph-card');
+  el.setConfig({ type: 'custom:chartjs-graph-card', ...cfg });
+  document.getElementById('host').appendChild(el);
+  el.hass = h;
+  for (let i = 0; i < 100 && (!el._chart || el._updating || !el._series[0].lastFetch); i++) await sleep(20);
+  await sleep(50);
+  return el;
+}
+const span = (el, i = 0) => { const r = el._series[i].raw; return r.length ? (r[r.length - 1][0] - r[0][0]) / H : 0; };
+
+// A 24 h card must not be primed from a 1 h card of the same sensor, nor keep 1 h after raising graph_span.
+await render({ graph_span: '1h', series: [{ entity: 'sensor.a' }] }, hass('sensor.a'));
+let el = await render({ graph_span: '24h', series: [{ entity: 'sensor.a' }] }, hass('sensor.a'));
+check('24h card after 1h card', span(el) > 23, `has only ${span(el).toFixed(1)} h`);
+
+// Reload: the 24 h card is primed from its own entry and only fetches what is new.
+calls = [];
+el = await render({ graph_span: '24h', series: [{ entity: 'sensor.a' }] }, hass('sensor.a'));
+skew += 60e3;
+el._scheduleUpdate(0, true);
+await sleep(200);
+check('reload uses the cache', span(el) > 23 && calls.length && calls.every((c) => c.to - c.from < H), JSON.stringify(calls));
+
+// Same entry, but the cached data starts later than requested: it must be fetched again.
+const key = Object.keys(localStorage).find((k) => k.includes('sensor.a') && JSON.parse(localStorage[k]).raw.length > 100);
+if (key) {
+  const c = JSON.parse(localStorage[key]);
+  c.raw = c.raw.slice(-6);
+  c.start = c.raw[0][0];
+  localStorage[key] = JSON.stringify(c);
+}
+el = await render({ graph_span: '24h', series: [{ entity: 'sensor.a' }] }, hass('sensor.a'));
+check('cache that starts too late', key && span(el) > 23, `has only ${span(el).toFixed(1)} h`);
+
+// Compare today with yesterday: each series has its own range, also after a reload.
+const compare = { graph_span: '6h', series: [{ entity: 'sensor.b' }, { entity: 'sensor.b', offset: '-24h' }] };
+for (const round of ['first load', 'reload']) {
+  el = await render(compare, hass('sensor.b'));
+  const age = (i) => (Date.now() - el._series[i].raw.at(-1)?.[0]) / H;
+  check(`offset series, ${round}`, age(0) < 0.5 && age(1) > 23 && age(1) < 25 && span(el, 0) > 5 && span(el, 1) > 5,
+    `last points are ${age(0).toFixed(1)} h and ${age(1).toFixed(1)} h old`);
+}
+
+// The end of the span lies in the future: new data must still arrive.
+el = await render({ graph_span: '48h', span: { start: 'day' }, series: [{ entity: 'sensor.c' }] }, hass('sensor.c'));
+skew += 30 * 60e3;
+el._scheduleUpdate(0, true);
+await sleep(200);
+const behind = (Date.now() - el._series[0].raw.at(-1)[0]) / 60e3;
+check('span that ends in the future', behind < 11, `is ${behind.toFixed(0)} min behind`);
+
+check('old cache entries removed', !Object.keys(localStorage).some((k) => k.includes('cache.v1')));
+
+// A colour with a quote must not become HTML; a valid colour must still be applied.
+const evil = 'red"></span><img src="data:," class="injected">';
+el = await render({ graph_span: '1h', header: { show: true, show_states: true, colorize_states: true },
+  series: [{ entity: 'sensor.d', color: evil }, { entity: 'sensor.d', color: 'rgb(1, 2, 3)' },
+    { entity: 'sensor.d', color: 'red', show: { header_color_threshold: true }, type: 'column', color_threshold: [{ value: -1, color: evil }] }] }, hass('sensor.d'));
+const states = [...el.shadowRoot.querySelectorAll('.state')];
+check('colour is not parsed as HTML', states.length === 3 && !el.shadowRoot.querySelector('.injected'));
+check('colour is applied', states[1]?.style.color === 'rgb(1, 2, 3)', states[1]?.outerHTML);
+window.testsRunning = false;
+</script></body></html>
