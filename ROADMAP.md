@@ -100,7 +100,7 @@ Na parity, de nuttigste extra's overwegen (apart blok in `FEATURE_PARITY.md`):
 - [ ] `wimmme/chartjs-card` op GitHub (publiek), README met screenshots + migratiegids
       vanaf apexcharts-card.
 - [ ] `hacs.json`, release met asset `chartjs-card.js`, semver-tag.
-- [ ] (Optioneel) aanmelden bij HACS default; tot dan: custom repository.
+- [x] Aangemeld bij HACS default, opgenomen op 2026-12-14.
 - [ ] Geen AI-attributie; geschreven als wimmme.
 - **Klaar wanneer:** installeerbaar via HACS als 1:1 apex-vervanger.
 

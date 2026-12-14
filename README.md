@@ -86,9 +86,8 @@ copied `apexcharts-card` config renders identically until you add them.
 Click the button above to open it directly in your instance, or:
 
 1. Open **Settings → Marketplace** (HA 2026.11+) or **HACS** (2026.10 and older).
-2. Until this card is in the default catalog, add it as a **custom repository**:
-   `wimmme/chartjs-graph-card`, category **Dashboard / Plugin**. (The button above does this for you.)
-3. Install it, then add a card with `type: custom:chartjs-graph-card`.
+2. Search for **Chart.js Graph Card** and install it.
+3. Reload your browser, then add a card with `type: custom:chartjs-graph-card`.
 
 ### Manual
 
