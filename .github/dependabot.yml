@@ -1,6 +1,6 @@
-# dist/ is committed and is what HACS serves. Dependabot only updates
-# package.json and package-lock.json, so after merging an npm update:
-# run `npm install && npm run build`, test the card, commit dist/ and release.
+# Every PR is built and tested (test.yaml). Merging a minor or patch update of a runtime
+# dependency publishes a patch release with a rebuilt dist/ (release-deps.yaml).
+# Major updates are released by hand.
 version: 2
 updates:
   - package-ecosystem: "npm"

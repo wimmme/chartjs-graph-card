@@ -6,7 +6,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/card.js --bundle --minify --format=esm --target=es2020 --outfile=dist/chartjs-graph-card.js --legal-comments=eof"
+    "build": "esbuild src/card.js --bundle --minify --format=esm --target=es2020 --outfile=dist/chartjs-graph-card.js --legal-comments=eof",
+    "test": "node test/smoke.mjs"
   },
   "dependencies": {
     "chart.js": "^4.6.3",
