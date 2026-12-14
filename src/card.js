@@ -32,7 +32,7 @@ Chart.register(
 Chart.register(DataLabels);
 Chart.defaults.plugins.datalabels = { ...(Chart.defaults.plugins.datalabels || {}), display: false };
 
-const VERSION = '1.0.1';
+const VERSION = '1.0.2';
 const CARD = 'chartjs-graph-card';
 
 const DEFAULT_COLORS = [

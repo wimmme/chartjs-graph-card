@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-14
+
+### Changed
+- Updated `chart.js` from 4.6.2 to 4.6.3.
+
 ## [1.0.1] - 2026-12-08
 
 ### Fixed
