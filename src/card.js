@@ -1,3 +1,29 @@
+/*!
+ * Parts of chartjs-graph-card are derived from apexcharts-card v2.2.3
+ * (https://github.com/RomRider/apexcharts-card), used under the MIT License:
+ *
+ * MIT License
+ *
+ * Copyright (c) 2020 Jérôme Wiedemann
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
 // chartjs-graph-card — Home Assistant time-series card on Chart.js (MIT).
 // Reads the apexcharts-card configuration schema, so an existing card only needs
 // `type: custom:chartjs-graph-card`. Native Chart.js options go in `chartjs_options`.
@@ -32,7 +58,7 @@ Chart.register(
 Chart.register(DataLabels);
 Chart.defaults.plugins.datalabels = { ...(Chart.defaults.plugins.datalabels || {}), display: false };
 
-const VERSION = '1.0.2';
+const VERSION = '1.0.3';
 const CARD = 'chartjs-graph-card';
 
 const DEFAULT_COLORS = [
@@ -298,7 +324,15 @@ function serverTzShift(hass) {
 // Persist a series' fetched raw history so that after a page reload the card primes from storage
 // and only fetches the delta since `lastEnd`, instead of the whole span. Best-effort: any storage
 // error (unavailable, quota) is swallowed and the card keeps working from memory.
-const CACHE_PREFIX = 'chartjs-graph-card.cache.v1';
+const CACHE_PREFIX = 'chartjs-graph-card.cache.v2';
+try {
+  // Entries from older versions are never read again; free the space.
+  Object.keys(window.localStorage)
+    .filter((k) => k.startsWith('chartjs-graph-card.cache.') && !k.startsWith(`${CACHE_PREFIX}:`))
+    .forEach((k) => window.localStorage.removeItem(k));
+} catch (e) {
+  // storage unavailable
+}
 function hashStr(s) {
   let h = 0;
   for (let i = 0; i < s.length; i += 1) h = (h * 31 + s.charCodeAt(i)) | 0;
@@ -322,27 +356,31 @@ function cacheWrite(key, value) {
   }
 }
 
-// ---------- one series: data loading + aggregation (mirrors apexcharts-card GraphEntry) ----------
+// ---------- one series: data loading + aggregation (derived from apexcharts-card GraphEntry) ----------
 class Series {
-  constructor(index, cfg, cacheOn) {
+  constructor(index, cfg, cacheOn, rangeSig) {
     this.index = index;
     this.cfg = cfg;
     this.raw = []; // [ts, value][] raw history / statistics / generated
     this.band = null; // [ts, min, max][] for statistics min/max band (show.band)
     this.points = []; // computed (grouped) points
     this.lastFetch = 0;
+    // `raw` holds the complete history between lastStart and lastEnd
+    this.lastStart = 0;
     this.lastEnd = 0;
     this.groupMs = duration(cfg.group_by.duration, `series[${index}].group_by.duration`);
     // Caching applies to plain state history only (apexcharts-card disables it for statistics
     // and there is nothing to persist for a data_generator). The key folds in every attribute
-    // that changes how a raw point is produced, so distinct processing never shares a cache.
+    // that changes how a raw point is produced, plus the time range (graph_span, span and the
+    // series offset), so cards or series showing another range never share a cache.
     this._cacheKey = null;
     if (cacheOn && cfg.entity && !cfg.statistics && !cfg.data_generator) {
-      const sig = [cfg.entity, cfg.attribute || '', cfg.fill_raw, cfg.transform ? `T${hashStr(cfg.transform)}` : ''].join('|');
+      const sig = [rangeSig, cfg._offset, cfg.entity, cfg.attribute || '', cfg.fill_raw, cfg.transform ? `T${hashStr(cfg.transform)}` : ''].join('|');
       this._cacheKey = `${CACHE_PREFIX}:${sig}`;
       const cached = cacheRead(this._cacheKey);
       if (cached && Array.isArray(cached.raw) && cached.raw.length) {
         this.raw = cached.raw;
+        this.lastStart = cached.start ?? Infinity;
         this.lastEnd = cached.lastEnd || 0;
         this.lastFetch = cached.lastFetch || 0;
       }
@@ -474,11 +512,14 @@ class Series {
       // may have been primed from the browser cache, so a reload appends the delta too. `force`
       // only bypasses the refetch throttle here — a full refetch is forced via lastFetch = 0.
       const keepFrom = startHistory - 1;
-      const canAppend = this.raw.length && this.lastFetch && this.lastEnd >= keepFrom;
+      const canAppend = this.raw.length && this.lastFetch && this.lastStart <= keepFrom && this.lastEnd >= keepFrom;
       if (canAppend && !force && Date.now() - this.lastFetch < MIN_HISTORY_REFETCH_MS) {
         // throttled
       } else {
-        const from = canAppend ? this.lastEnd : keepFrom;
+        // Continue from the last known point instead of lastEnd: the recorder writes with a delay,
+        // so states from just before the previous fetch may only show up now.
+        const from = canAppend ? Math.max(keepFrom, this.raw[this.raw.length - 1][0]) : keepFrom;
+        const fetchedAt = Date.now();
         const needAttrs = !!cfg.attribute;
         const res = await hass.callWS({
           type: 'history/history_during_period',
@@ -508,8 +549,9 @@ class Series {
           if (firstKeep > 1) this.raw = this.raw.slice(firstKeep - 1);
         } else this.raw = pts;
         this.lastFetch = Date.now();
-        this.lastEnd = end.getTime();
-        if (this._cacheKey) cacheWrite(this._cacheKey, { raw: this.raw, lastEnd: this.lastEnd, lastFetch: this.lastFetch });
+        this.lastStart = keepFrom;
+        this.lastEnd = Math.min(end.getTime(), fetchedAt); // the span may end in the future
+        if (this._cacheKey) cacheWrite(this._cacheKey, { raw: this.raw, start: this.lastStart, lastEnd: this.lastEnd, lastFetch: this.lastFetch });
       }
     }
 
@@ -889,7 +931,8 @@ class ChartjsGraphCard extends HTMLElement {
     this._tzShift = 0;
     this._cache = c.cache !== false; // apexcharts-card default: cache on
     this._config = c;
-    this._series = c.series.map((s, i) => (s.entity ? new Series(i, s, this._cache) : undefined));
+    const rangeSig = `${this._graphSpan}|${c.span ? JSON.stringify(c.span) : ''}`;
+    this._series = c.series.map((s, i) => (s.entity ? new Series(i, s, this._cache, rangeSig) : undefined));
     this._entities = [];
     this._headerState = [];
     this._destroyChart();
@@ -1053,9 +1096,10 @@ class ChartjsGraphCard extends HTMLElement {
       if (!s.show.in_header || (!s.show.null_in_header && (v === null || v === undefined)) || (!s.show.zero_in_header && v === 0)) return;
       const d = document.createElement('div');
       const hc = this._headerColor(s, v);
-      const color = hc ? `color:${hc};` : '';
-      d.innerHTML = `<div class="value"><span class="state" style="${color}"></span> <span class="uom"></span></div>${s.show.name_in_header ? '<div class="name"></div>' : ''}`;
-      d.querySelector('.state').textContent = s.show.as_duration
+      d.innerHTML = `<div class="value"><span class="state"></span> <span class="uom"></span></div>${s.show.name_in_header ? '<div class="name"></div>' : ''}`;
+      const state = d.querySelector('.state');
+      if (hc) state.style.color = hc; // never through innerHTML: the colour comes from the config
+      state.textContent = s.show.as_duration
         ? prettyDuration(v, s.show.as_duration)
         : v === 0 ? '0' : formatNumber(v, this._hass, s.float_precision) ?? 'N/A';
       d.querySelector('.uom').textContent = s.show.as_duration ? '' : this._uom(i);
@@ -2040,7 +2084,7 @@ if (!window.customCards.some((c) => c.type === CARD)) {
   window.customCards.push({
     type: CARD,
     name: 'Chart.js Graph Card',
-    description: 'Time-series graphs on Chart.js (MIT). Drop-in successor to apexcharts-card.',
+    description: 'Time-series graphs on Chart.js (MIT). Drop-in alternative to apexcharts-card.',
     preview: false,
   });
 }

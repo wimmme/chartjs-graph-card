@@ -12,6 +12,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PAGES = [
   { path: '/test/index.html', charts: true },
   { path: '/test/unavail.html', charts: false }, // entity unavailable: no error, chart may be empty
+  { path: '/test/regress.html', charts: false }, // history cache and colour escaping
 ];
 const CHROME = [
   process.env.CHROME,
@@ -49,11 +50,12 @@ function probe(needCharts) {
     });
     return { cards: cards.length, problems };
   };
-  const t0 = Date.now();
+  const t0 = performance.now();
   const timer = setInterval(() => {
     const r = check();
-    const age = Date.now() - t0;
-    if (age < 4000 || (r.problems.length && age < 20000)) return;
+    const age = performance.now() - t0;
+    if (age < 4000 || (r.problems.length && age < 20000) || (window.testsRunning && age < 50000)) return;
+    if (window.testsRunning) errors.push('tests did not finish');
     clearInterval(timer);
     fetch('/result', { method: 'POST', body: JSON.stringify({ cards: r.cards, problems: [...errors, ...r.problems] }) });
   }, 500);

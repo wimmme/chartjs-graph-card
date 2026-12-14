@@ -3,9 +3,9 @@
 A [Home Assistant](https://www.home-assistant.io/) Lovelace custom card for graphing
 entity history, built on **[Chart.js 4](https://www.chartjs.org/)** (MIT).
 
-It is designed as a **1:1 drop-in successor to
-[`apexcharts-card`](https://github.com/RomRider/apexcharts-card)** (now archived): the
-configuration schema is the same, so in most cases you only change the card type.
+It is designed as a **drop-in alternative to
+[`apexcharts-card`](https://github.com/RomRider/apexcharts-card)**: it uses the configuration
+schema of apexcharts-card v2.2.3, so in most cases you only change the card type.
 
 ```yaml
 # before
@@ -33,12 +33,12 @@ Charts build in on load:
 
 ## Why
 
-`apexcharts-card` was archived by its author. If you are comfortable with AI tooling you
-can of course patch or adapt the original yourself — but if you just want a ready-made,
-actively working card, this is a drop-in alternative. It re-implements the full
-`apexcharts-card` behaviour on the actively maintained, MIT-licensed Chart.js, so existing
-dashboards keep working without migrating to a different chart config. The explicit goal of
-this project is to fill, 1:1, the gap the original leaves behind.
+This card is for people who like the `apexcharts-card` configuration but prefer charts drawn
+by the MIT-licensed Chart.js, or who want one of the [extras](#native-chartjs-extras-beyond-apexcharts-card)
+below. Existing dashboards can switch without learning a different chart config.
+
+`apexcharts-card` itself is actively maintained. If it works well for you, there is no need to
+switch. Features added to it in v3 and later are not automatically available here.
 
 ## Features
 
@@ -136,10 +136,11 @@ Home Assistant data.
 ## Credits & inspiration
 
 - **[`apexcharts-card`](https://github.com/RomRider/apexcharts-card)** by RomRider (MIT) — the
-  configuration design and behaviour this card matches 1:1. This is an independent
-  re-implementation on Chart.js, **not a fork** of its source. All credit for the original
-  config language and ideas goes to its author; this project exists only to keep that
-  experience alive on a maintained charting library.
+  configuration design and behaviour this card follows. The rendering is written for Chart.js,
+  but parts of the code, such as the config templates, history bucketing, aggregation and
+  y-axis alignment, are derived from the apexcharts-card v2.2.3 source. Its copyright notice
+  and license are in [`NOTICE`](NOTICE). All credit for the original config language and ideas
+  goes to its author.
 - **[plotly-graph-card](https://github.com/dbuezas/lovelace-plotly-graph-card)** and
   **[statistics-graph-card / HA core statistics-graph]** — inspiration for a few extras:
   the brush/range selector, long-term statistics as a source, and the statistics min/max band.
@@ -157,4 +158,4 @@ ideas against `plotly-graph-card` and the statistics-graph card. See
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Parts derived from apexcharts-card: MIT, see [`NOTICE`](NOTICE).

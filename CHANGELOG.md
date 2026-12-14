@@ -6,6 +6,24 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-14
+
+### Fixed
+- History cache: cards and series showing the same entity over a different time range
+  (`graph_span`, `span` or series `offset`) shared one cache entry, which could leave most of the
+  graph or a comparison line empty after a reload. The range is now part of the cache key, and
+  cached data is only used when it also covers the start of the requested range.
+- Cards whose span ends in the future (for example `span: {start: day}`) stopped receiving new
+  history after the first load.
+- States that the recorder wrote just after a refresh could be missing from the graph.
+- The series or threshold colour in the header is no longer inserted as HTML.
+
+### Changed
+- Added the copyright notice and license of apexcharts-card, from which parts of the code are
+  derived, in `NOTICE` and in the released file.
+- README: removed the incorrect statement that apexcharts-card is archived, and clarified which
+  parts are derived from it.
+
 ## [1.0.2] - 2026-12-14
 
 ### Changed
