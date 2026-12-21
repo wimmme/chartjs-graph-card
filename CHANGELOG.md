@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.4] - 2026-12-21
+
+### Changed
+- Updated `parse-duration` from 2.1.11 to 2.2.0.
+
 ## [1.0.3] - 2026-12-14
 
 ### Fixed
