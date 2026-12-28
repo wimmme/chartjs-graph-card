@@ -10,7 +10,7 @@
     "test": "node test/smoke.mjs"
   },
   "dependencies": {
-    "chart.js": "^4.6.3",
+    "chart.js": "^4.6.4",
     "chartjs-adapter-moment": "^1.0.1",
     "chartjs-plugin-datalabels": "^2.2.0",
     "chartjs-plugin-zoom": "^3.0.2",
